@@ -47,7 +47,7 @@ jobs:
         run: |
           keytool -genkeypair \
             -v \
-            -keystore "$RUNNER_TEMP/ci-release.jks" \
+            -keystore "ci-release.jks" \
             -storepass android \
             -alias androiddebugkey \
             -keypass android \
@@ -57,11 +57,12 @@ jobs:
             -validity 10000
 
           {
-            echo "NUVIO_RELEASE_STORE_FILE=$RUNNER_TEMP/ci-release.jks"
+            echo ""
+            echo "NUVIO_RELEASE_STORE_FILE=ci-release.jks"
             echo "NUVIO_RELEASE_KEY_ALIAS=androiddebugkey"
             echo "NUVIO_RELEASE_KEY_PASSWORD=android"
             echo "NUVIO_RELEASE_STORE_PASSWORD=android"
-          } >> "$GITHUB_ENV"
+          } >> local.properties
 
       - name: Build fullDebug APK
         env:
