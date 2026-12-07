@@ -63,8 +63,15 @@ jobs:
             echo "NUVIO_RELEASE_STORE_PASSWORD=android"
           } >> "$GITHUB_ENV"
 
-      - name: Build fullDebug + fullRelease APKs
-        run: ./gradlew :androidApp:assembleFullDebug :androidApp:assembleFullRelease -Pnuvio.android.distribution=full -Pnuvio.ios.distribution=appstore --stacktrace
+      - name: Build fullDebug APK
+        env:
+          GRADLE_OPTS: "-Xmx6144m -Dorg.gradle.jvmargs=-Xmx6144m"
+        run: ./gradlew :androidApp:assembleFullDebug -Pnuvio.android.distribution=full -Pnuvio.ios.distribution=appstore --no-daemon --stacktrace
+
+      - name: Build fullRelease APK
+        env:
+          GRADLE_OPTS: "-Xmx6144m -Dorg.gradle.jvmargs=-Xmx6144m"
+        run: ./gradlew :androidApp:assembleFullRelease -Pnuvio.android.distribution=full -Pnuvio.ios.distribution=appstore --no-daemon --stacktrace
 
       - name: Upload fullDebug + fullRelease APKs
         uses: actions/upload-artifact@v7
