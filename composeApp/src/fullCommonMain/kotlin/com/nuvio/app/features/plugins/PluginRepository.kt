@@ -127,6 +127,7 @@ actual object PluginRepository {
         currentProfileId = 1
         initialized = false
         preloadedState = null
+        CloudstreamBridge.clearAllExtensions()
         _uiState.value = PluginsUiState()
     }
 
@@ -391,15 +392,25 @@ actual object PluginRepository {
         )
 
         return runCatching {
-            PluginRuntime.executePlugin(
-                code = scraper.code,
-                tmdbId = resolvedTmdbId,
-                mediaType = jsPluginMediaType(normalizePluginType(mediaType), scraper.supportedTypes, season, episode),
-                season = season,
-                episode = episode,
-                scraperId = scraper.id,
-                respectSearchPause = respectSearchPause,
-            )
+            if (scraper.isCloudstreamExtension()) {
+                CloudstreamBridge.executeExtension(
+                    scraper = scraper,
+                    tmdbId = resolvedTmdbId,
+                    mediaType = mediaType,
+                    season = season,
+                    episode = episode,
+                )
+            } else {
+                PluginRuntime.executePlugin(
+                    code = scraper.code,
+                    tmdbId = resolvedTmdbId,
+                    mediaType = jsPluginMediaType(normalizePluginType(mediaType), scraper.supportedTypes, season, episode),
+                    season = season,
+                    episode = episode,
+                    scraperId = scraper.id,
+                    respectSearchPause = respectSearchPause,
+                )
+            }
         }
     }
 
@@ -423,6 +434,11 @@ actual object PluginRepository {
         val storageProfileId = currentProfileId
         return withContext(Dispatchers.Default) {
             val payload = httpGetText(manifestUrl)
+            if (CloudstreamBridge.isSupported && !payload.contains("\"scrapers\"")) {
+                CloudstreamBridge.tryFetchRepository(manifestUrl, previousScrapers)?.let {
+                    return@withContext it
+                }
+            }
             val manifest = PluginManifestParser.parse(payload)
             val baseUrl = manifestUrl.substringBefore("?").removeSuffix("/manifest.json")
 

@@ -740,6 +740,19 @@ object TmdbMetadataService {
         )
     }
 
+    internal suspend fun fetchEnrichmentForPlugin(
+        tmdbId: String,
+        mediaType: String,
+    ): TmdbEnrichment? {
+        val settings = TmdbSettingsRepository.snapshot()
+        return fetchEnrichment(
+            tmdbId = tmdbId,
+            mediaType = normalizeMetaType(mediaType),
+            language = settings.language,
+            settings = settings,
+        )
+    }
+
     suspend fun fetchStandaloneMeta(
         type: String,
         id: String,
