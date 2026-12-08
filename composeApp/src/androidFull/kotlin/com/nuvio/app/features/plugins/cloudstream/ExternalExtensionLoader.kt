@@ -158,7 +158,6 @@ internal object ExternalExtensionLoader {
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to configure app.baseClient: ${e.message}")
             }
-            ExternalExtractorRegistry.installGlobal()
             cloudstreamInitialized = true
         }
     }
@@ -254,7 +253,6 @@ internal object ExternalExtensionLoader {
             }
 
             AcraApplication.context = context
-            ExternalExtractorRegistry.installGlobal()
 
             val activity = AcraApplication.getActivity()
             try {
@@ -332,7 +330,6 @@ internal object ExternalExtensionLoader {
         if (idsToLoad.isEmpty()) return
 
         AcraApplication.context = context
-        ExternalExtractorRegistry.installGlobal()
 
         for (scraperId in idsToLoad) {
             extractorPreloadedIds.add(scraperId)

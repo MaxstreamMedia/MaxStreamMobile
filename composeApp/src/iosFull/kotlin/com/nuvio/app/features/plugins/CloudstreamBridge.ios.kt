@@ -1,14 +1,14 @@
 package com.nuvio.app.features.plugins
 
-actual object CloudstreamBridge {
-    actual val isSupported: Boolean = false
+internal object CloudstreamBridge {
+    val isSupported: Boolean = false
 
-    actual suspend fun tryFetchRepository(
+    suspend fun tryFetchRepository(
         manifestUrl: String,
         previousScrapers: Map<String, PluginScraper>,
     ): Pair<PluginRepositoryItem, List<PluginScraper>>? = null
 
-    actual suspend fun executeExtension(
+    suspend fun executeExtension(
         scraper: PluginScraper,
         tmdbId: String,
         mediaType: String,
@@ -16,5 +16,5 @@ actual object CloudstreamBridge {
         episode: Int?,
     ): List<PluginRuntimeResult> = emptyList()
 
-    actual fun clearAllExtensions() = Unit
+    fun clearAllExtensions() = Unit
 }

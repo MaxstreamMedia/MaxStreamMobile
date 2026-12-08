@@ -9,10 +9,10 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 
-actual object CloudstreamBridge {
-    actual val isSupported: Boolean = true
+internal object CloudstreamBridge {
+    val isSupported: Boolean = true
 
-    actual suspend fun tryFetchRepository(
+    suspend fun tryFetchRepository(
         manifestUrl: String,
         previousScrapers: Map<String, PluginScraper>,
     ): Pair<PluginRepositoryItem, List<PluginScraper>>? {
@@ -33,7 +33,7 @@ actual object CloudstreamBridge {
                     }
 
                     val supportedTypes = entry.tvTypes
-                        ?.mapNotNull { tvTypeFromString(it).toNuvioType() }
+                        ?.mapNotNull { tvTypeFromString(it)?.toNuvioType() }
                         ?.distinct()
                         ?.ifEmpty { listOf("movie", "series") }
                         ?: listOf("movie", "series")
@@ -78,7 +78,7 @@ actual object CloudstreamBridge {
         return repo to scrapers
     }
 
-    actual suspend fun executeExtension(
+    suspend fun executeExtension(
         scraper: PluginScraper,
         tmdbId: String,
         mediaType: String,
@@ -102,7 +102,7 @@ actual object CloudstreamBridge {
         )
     }
 
-    actual fun clearAllExtensions() {
+    fun clearAllExtensions() {
         ExternalExtensionLoader.clearAll()
     }
 }
