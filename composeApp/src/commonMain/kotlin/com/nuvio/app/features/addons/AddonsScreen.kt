@@ -29,6 +29,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -114,6 +115,11 @@ private fun AddonsPageHeader(
     var installModalState by remember { mutableStateOf<AddonInstallModalState?>(null) }
     val enterAddonUrlMessage = stringResource(Res.string.addons_error_enter_url)
     val usePersonalMediaCopy = AppFeaturePolicy.personalMediaAddonCopyEnabled
+    val entitlement by com.nuvio.app.core.billing.EntitlementRepository.entitlement.collectAsStateWithLifecycle()
+
+    LaunchedEffect(Unit) {
+        com.nuvio.app.core.billing.EntitlementRepository.refreshAsync()
+    }
 
     val overview = remember(uiState.addons) { uiState.addons.toOverview() }
 
@@ -125,6 +131,21 @@ private fun AddonsPageHeader(
         OverviewCard(overview = overview)
 
         SectionHeader(stringResource(Res.string.addons_section_add_addon))
+        if (!entitlement.allowCustomAddons) {
+            NuvioSurfaceCard {
+                Text(
+                    text = "Managed Addons",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Your addons are managed and synced automatically by your MaxStream plan (${entitlement.displayPlanName}). Custom addon installation is disabled on this plan.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        } else {
         AddAddonCard(
             addonUrl = addonUrl,
             formMessage = formMessage,
@@ -162,6 +183,7 @@ private fun AddonsPageHeader(
                 }
             },
         )
+        }
 
         SectionHeader(stringResource(Res.string.addons_section_installed))
         if (uiState.addons.isEmpty()) {

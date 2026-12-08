@@ -1,6 +1,7 @@
 package com.nuvio.app.core.auth
 
 import co.touchlab.kermit.Logger
+import com.nuvio.app.core.billing.EntitlementRepository
 import com.nuvio.app.core.network.SupabaseProvider
 import com.nuvio.app.core.storage.LocalAccountDataCleaner
 import io.github.jan.supabase.auth.auth
@@ -74,8 +75,10 @@ object AuthRepository {
                             email = user?.email,
                             isAnonymous = false,
                         )
+                        EntitlementRepository.refreshAsync()
                     }
                     is SessionStatus.NotAuthenticated -> {
+                        EntitlementRepository.clear()
                         if (AuthStorage.loadFlag(KEY_HAD_ACCOUNT_SESSION)) {
                             resetAfterLostSession()
                         } else {
@@ -171,6 +174,7 @@ object AuthRepository {
             Result.success(Unit)
         }
         val localCleanup = runCatching { LocalAccountDataCleaner.wipe() }
+        EntitlementRepository.clear()
         _state.value = AuthState.Unauthenticated
 
         val failure = anonymousRead.exceptionOrNull()

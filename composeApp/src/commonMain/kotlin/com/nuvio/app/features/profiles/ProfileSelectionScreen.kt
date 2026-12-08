@@ -160,7 +160,8 @@ fun ProfileSelectionScreen(
             Spacer(modifier = Modifier.height(if (isTabletLayout) 28.dp else 48.dp))
 
             val profiles = profileState.profiles
-            val items = profiles.size + if (isEditMode && profiles.size < MAX_PROFILES) 1 else 0
+            val maxAllowedProfiles = com.nuvio.app.core.billing.EntitlementRepository.entitlement.collectAsStateWithLifecycle().value.maxProfiles.coerceIn(1, MAX_PROFILES)
+            val items = profiles.size + if (isEditMode && profiles.size < maxAllowedProfiles) 1 else 0
 
             if (isTabletLayout) {
                 Box(

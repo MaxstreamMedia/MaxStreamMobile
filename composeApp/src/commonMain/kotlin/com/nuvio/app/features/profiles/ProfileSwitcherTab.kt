@@ -454,7 +454,8 @@ fun NativeProfileSwitcherPopup(
                                     )
                                 }
 
-                                if (profiles.size < MAX_PROFILES) {
+                                val maxAllowedProfiles = com.nuvio.app.core.billing.EntitlementRepository.entitlement.collectAsStateWithLifecycle().value.maxProfiles.coerceIn(1, MAX_PROFILES)
+                                if (profiles.size < maxAllowedProfiles) {
                                     PopupAddProfileBubble(
                                         delayMs = profiles.size * 50,
                                         onClick = {

@@ -234,7 +234,9 @@ object ProfileRepository {
         usesPrimaryAddons: Boolean = false,
     ) {
         val existing = _state.value.profiles
-        val nextIndex = ((1..MAX_PROFILES).toSet() - existing.map { it.profileIndex }.toSet()).minOrNull() ?: return
+        val allowedMax = com.nuvio.app.core.billing.EntitlementRepository.entitlement.value.maxProfiles.coerceIn(1, MAX_PROFILES)
+        if (existing.size >= allowedMax) return
+        val nextIndex = ((1..allowedMax).toSet() - existing.map { it.profileIndex }.toSet()).minOrNull() ?: return
 
         val allPayloads = existing.map { profile ->
             ProfilePushPayload(

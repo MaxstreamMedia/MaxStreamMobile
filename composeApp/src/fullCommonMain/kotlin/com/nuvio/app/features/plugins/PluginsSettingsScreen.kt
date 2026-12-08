@@ -84,9 +84,11 @@ fun PluginsSettingsPageContent(
 ) {
     LaunchedEffect(Unit) {
         PluginRepository.initialize()
+        com.nuvio.app.core.billing.EntitlementRepository.refreshAsync()
     }
 
     val uiState by PluginRepository.uiState.collectAsStateWithLifecycle()
+    val entitlement by com.nuvio.app.core.billing.EntitlementRepository.entitlement.collectAsStateWithLifecycle()
     val coroutineScope = rememberCoroutineScope()
 
     var repositoryUrl by rememberSaveable { mutableStateOf("") }
@@ -197,6 +199,21 @@ fun PluginsSettingsPageContent(
         }
 
         NuvioSectionLabel(stringResource(Res.string.plugins_section_add_repo))
+        if (!entitlement.allowCustomPlugins) {
+            NuvioSurfaceCard {
+                Text(
+                    text = "Managed Extensions",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Extensions are managed and synced automatically by your MaxStream plan (${entitlement.displayPlanName}). Custom repository installation is disabled on this plan.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        } else {
         NuvioSurfaceCard {
             NuvioInputField(
                 value = repositoryUrl,
@@ -244,6 +261,7 @@ fun PluginsSettingsPageContent(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+        }
         }
 
         NuvioSectionLabel(stringResource(Res.string.plugins_section_installed_repos))

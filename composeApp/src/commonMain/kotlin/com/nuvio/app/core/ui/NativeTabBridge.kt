@@ -150,10 +150,11 @@ class NativeProfileSwitcherController {
                 active = profile.profileIndex == activeProfileIndex,
             )
         }
+        val maxAllowedProfiles = com.nuvio.app.core.billing.EntitlementRepository.entitlement.value.maxProfiles.coerceIn(1, MAX_PROFILES)
         return NativeProfileSwitcherState(
             profiles = options,
             isLoaded = profilesLoaded,
-            canAddProfile = profiles.size < MAX_PROFILES,
+            canAddProfile = profiles.size < maxAllowedProfiles,
         )
     }
 
