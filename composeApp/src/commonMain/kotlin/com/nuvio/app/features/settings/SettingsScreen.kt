@@ -657,6 +657,9 @@ private fun MobileSettingsScreen(
                 SettingsPage.Account -> accountSettingsContent(
                     isTablet = false,
                 )
+                SettingsPage.Plan -> planSettingsContent(
+                    isTablet = false,
+                )
                 SettingsPage.SupportersContributors -> {
                     if (AppFeaturePolicy.supportersContributorsPageEnabled) {
                         supportersContributorsContent(isTablet = false)
@@ -1073,6 +1076,9 @@ private fun TabletSettingsScreen(
                         }
                     }
                     SettingsPage.Account -> accountSettingsContent(
+                        isTablet = true,
+                    )
+                    SettingsPage.Plan -> planSettingsContent(
                         isTablet = true,
                     )
                     SettingsPage.SupportersContributors -> {

@@ -2646,4 +2646,6 @@
     </plurals>
 <string name="player_android_libmpv_output_gpu_next_desc">Modern libmpv renderer with higher quality processing.</string>
 <string name="player_android_libmpv_output_gpu_desc">Compatibility renderer for devices that have issues with GPU next.</string>
+<string name="settings_plan_title">MaxStream Plan</string>
+<string name="settings_plan_description">View your active plan, profile slots, and add-on access</string>
 </resources>
