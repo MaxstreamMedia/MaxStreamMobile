@@ -183,9 +183,7 @@ private fun AppIconPickerContent(
         MemberAccessRepository.ensureStarted()
         MemberAccessRepository.access
     }.collectAsStateWithLifecycle()
-    val icons = AppIconOption.entries.filter { icon ->
-        icon == state.selected || icon.entitlement?.let(access.entitlements::includes) ?: true
-    }
+    val icons = listOf(AppIconOption.ORIGINAL)
     val horizontalPadding = if (columns == 4) tokens.spacing.dialogPadding else tokens.spacing.screenHorizontal
     Column(
         modifier = modifier

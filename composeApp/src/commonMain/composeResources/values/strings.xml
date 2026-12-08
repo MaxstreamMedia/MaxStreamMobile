@@ -616,7 +616,7 @@
 <string name="compose_tracking_list_picker_loading">Loading lists…</string>
 <string name="compose_tracking_list_picker_subtitle">Choose where to save this title</string>
 <string name="action_donate">Donate</string>
-    <string name="action_support_nuvio">Support Nuvio</string>
+    <string name="action_support_nuvio">Support MaxStream</string>
 <string name="cw_action_go_to_details">Go to details</string>
 <string name="cw_action_remove">Remove</string>
 <string name="cw_action_start_from_beginning">Start from beginning</string>
