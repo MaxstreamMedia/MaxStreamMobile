@@ -43,7 +43,6 @@ internal fun detectStreamLanguages(stream: StreamItem): Set<StreamLanguageOption
         stream.description?.let { append(it).append(' ') }
         stream.sourceName?.let { append(it).append(' ') }
         stream.behaviorHints.filename?.let { append(it).append(' ') }
-        stream.badges.forEach { append(it.label).append(' ') }
     }
     if (haystack.isBlank()) return emptySet()
 
