@@ -430,6 +430,7 @@ internal fun MainAppContent(
                 searchFocusRequestCount++
                 searchScrollToTopRequests.tryEmit(Unit)
             }
+            AppScreenTab.Omni -> Unit
             AppScreenTab.Library -> libraryScrollToTopRequests.tryEmit(Unit)
             AppScreenTab.Settings -> settingsRootActionRequests.tryEmit(Unit)
         }
@@ -1407,6 +1408,40 @@ internal fun MainAppContent(
                         actions = { isTabletLayout ->
                             AppTabActions(
                                 onCatalogClick = onCatalogClick,
+                                onOmniPlayLink = { title, link, poster ->
+                                    val launch = PlayerLaunch(
+                                        profileId = activePlaybackProfileId,
+                                        title = title,
+                                        sourceUrl = link.url,
+                                        sourceHeaders = link.headers,
+                                        sourceResponseHeaders = emptyMap(),
+                                        externalSubtitles = emptyList(),
+                                        streamType = null,
+                                        logo = null,
+                                        poster = poster,
+                                        background = poster,
+                                        seasonNumber = null,
+                                        episodeNumber = null,
+                                        episodeTitle = null,
+                                        episodeThumbnail = null,
+                                        streamTitle = link.name,
+                                        streamSubtitle = link.quality,
+                                        providerName = link.source,
+                                        providerAddonId = "omni",
+                                        contentType = "movie",
+                                        videoId = link.url,
+                                        parentMetaId = link.url,
+                                        parentMetaType = "movie",
+                                        initialPositionMs = 0L,
+                                        initialProgressFraction = null,
+                                    )
+                                    if (playerSettingsUiState.externalPlayerEnabled) {
+                                        coroutineScope.launch { openExternalPlayback(launch) }
+                                    } else {
+                                        val launchId = PlayerLaunchStore.put(launch)
+                                        navController.navigate(PlayerRoute(launchId = launchId, title = launch.title))
+                                    }
+                                },
                                 onPosterClick = navController::openPreview,
                                 onPosterLongClick = { meta ->
                                     openPosterActions(PosterActionTarget(preview = meta))
