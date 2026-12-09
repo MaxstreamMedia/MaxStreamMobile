@@ -205,28 +205,47 @@ actual object PluginRepository {
             return AddPluginRepositoryResult.Error(error.message ?: getString(Res.string.plugins_error_enter_valid_url))
         }
 
-        if (_uiState.value.repositories.any { it.manifestUrl == manifestUrl }) {
+        val candidates = buildCandidateRepoUrls(resolvedInput, manifestUrl)
+        if (_uiState.value.repositories.any { existing -> candidates.any { it == existing.manifestUrl } }) {
             return AddPluginRepositoryResult.Error(getString(Res.string.plugins_repository_already_installed))
         }
 
-        return try {
-            val previousById = _uiState.value.scrapers.associateBy { it.id }
-            val (repo, scrapers) = fetchRepositoryData(
-                manifestUrl = manifestUrl,
-                previousScrapers = previousById,
-            )
-            _uiState.update { state ->
-                state.copy(
-                    repositories = state.repositories + repo,
-                    scrapers = state.scrapers.filterNot { it.repositoryUrl == manifestUrl } + scrapers,
+        val previousById = _uiState.value.scrapers.associateBy { it.id }
+        var lastError: Throwable? = null
+        for (candidate in candidates) {
+            val attempt = runCatching {
+                fetchRepositoryData(
+                    manifestUrl = candidate,
+                    previousScrapers = previousById,
                 )
             }
-            persist()
-            pushToServer()
-            AddPluginRepositoryResult.Success(repo)
-        } catch (error: Throwable) {
-            AddPluginRepositoryResult.Error(error.message ?: getString(Res.string.plugins_repository_install_failed))
+            if (attempt.isSuccess) {
+                val (repo, scrapers) = attempt.getOrThrow()
+                _uiState.update { state ->
+                    state.copy(
+                        repositories = state.repositories + repo,
+                        scrapers = state.scrapers.filterNot { it.repositoryUrl == repo.manifestUrl } + scrapers,
+                    )
+                }
+                persist()
+                pushToServer()
+                return AddPluginRepositoryResult.Success(repo)
+            }
+            lastError = attempt.exceptionOrNull()
         }
+        return AddPluginRepositoryResult.Error(lastError?.message ?: getString(Res.string.plugins_repository_install_failed))
+    }
+
+    private fun buildCandidateRepoUrls(resolvedInput: String, normalizedManifestUrl: String): List<String> {
+        val clean = sanitizeScheme(resolvedInput.trim()).substringBefore("#")
+        val path = clean.substringBefore("?").trimEnd('/')
+        val query = clean.substringAfter("?", "")
+        val lastSegment = path.substringAfterLast('/')
+        if (lastSegment.endsWith(".json", ignoreCase = true)) {
+            return listOf(normalizedManifestUrl)
+        }
+        val repoJson = if (query.isEmpty()) "$path/repo.json" else "$path/repo.json?$query"
+        return listOf(normalizedManifestUrl, repoJson, clean).distinct()
     }
 
     actual fun removeRepository(manifestUrl: String) {
