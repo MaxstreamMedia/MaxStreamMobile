@@ -464,14 +464,24 @@ private fun MobileStreamsLayout(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                     )
                 }
+                var selectedLanguageFilter by remember { mutableStateOf<StreamLanguageOption?>(null) }
+                val languageCounts = remember(uiState.filteredGroups) {
+                    collectAvailableLanguageCounts(uiState.filteredGroups)
+                }
                 ProviderFilterRow(
                     groups = uiState.groups,
                     selectedFilter = uiState.selectedFilter,
                     onFilterSelected = { addonId -> StreamsRepository.selectFilter(addonId) },
                     onRefresh = onRefresh,
                 )
+                LanguageFilterRow(
+                    languageCounts = languageCounts,
+                    selectedLanguage = selectedLanguageFilter,
+                    onLanguageSelected = { selectedLanguageFilter = it },
+                )
                 StreamList(
                     uiState = uiState,
+                    selectedLanguageFilter = selectedLanguageFilter,
                     debridEnabled = debridEnabled,
                     appendInstantServiceToDefaultName = appendInstantServiceToDefaultName,
                     onStreamSelected = onStreamSelected,
@@ -689,6 +699,7 @@ private fun EpisodeHeroBlock(
 @Composable
 internal fun StreamList(
     uiState: StreamsUiState,
+    selectedLanguageFilter: StreamLanguageOption? = null,
     debridEnabled: Boolean,
     appendInstantServiceToDefaultName: Boolean,
     onStreamSelected: (stream: StreamItem, resumePositionMs: Long?, resumeProgressFraction: Float?) -> Unit,
@@ -697,7 +708,23 @@ internal fun StreamList(
     resumeProgressFraction: Float?,
     modifier: Modifier = Modifier,
 ) {
-    val filteredGroups = uiState.filteredGroups
+    val playerSettings by remember {
+        PlayerSettingsRepository.ensureLoaded()
+        PlayerSettingsRepository.uiState
+    }.collectAsStateWithLifecycle()
+    val filteredGroups = remember(
+        uiState.filteredGroups,
+        selectedLanguageFilter,
+        playerSettings.preferredAudioLanguage,
+        playerSettings.secondaryPreferredAudioLanguage,
+    ) {
+        applyLanguageSortAndFilter(
+            groups = uiState.filteredGroups,
+            selectedLanguage = selectedLanguageFilter,
+            preferredAudioCode = playerSettings.preferredAudioLanguage,
+            secondaryAudioCode = playerSettings.secondaryPreferredAudioLanguage,
+        )
+    }
     val hasGroups = filteredGroups.isNotEmpty()
     val hasAnyStreams = filteredGroups.any { it.streams.isNotEmpty() }
     val anyLoading = filteredGroups.any { it.isLoading }
