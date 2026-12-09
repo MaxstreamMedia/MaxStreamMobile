@@ -50,6 +50,8 @@ internal fun LazyListScope.contentDiscoveryContent(
     }
 
     item {
+        val entitlement by com.nuvio.app.core.billing.EntitlementRepository.entitlement.collectAsStateWithLifecycle()
+        if (entitlement.isAdmin) {
         SettingsSection(
             title = stringResource(Res.string.settings_content_discovery_section_sources),
             isTablet = isTablet,
@@ -82,6 +84,7 @@ internal fun LazyListScope.contentDiscoveryContent(
                     )
                 }
             }
+        }
         }
     }
 }

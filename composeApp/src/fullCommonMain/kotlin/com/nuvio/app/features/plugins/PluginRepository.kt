@@ -3,6 +3,7 @@ package com.nuvio.app.features.plugins
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.network.SupabaseProvider
 import com.nuvio.app.features.addons.httpGetText
+import com.nuvio.app.features.addons.httpRequestRaw
 import com.nuvio.app.features.profiles.NuvioProfile
 import com.nuvio.app.features.profiles.ProfilePreload
 import com.nuvio.app.features.profiles.ProfileRepository
@@ -191,8 +192,15 @@ actual object PluginRepository {
 
     actual suspend fun addRepository(rawUrl: String): AddPluginRepositoryResult {
         initialize()
+        val trimmedInput = rawUrl.trim()
+        val resolvedInput = if (isShortCode(trimmedInput)) {
+            resolveShortCode(trimmedInput)
+                ?: return AddPluginRepositoryResult.Error("Failed to resolve short code: $trimmedInput")
+        } else {
+            trimmedInput
+        }
         val manifestUrl = try {
-            normalizeManifestUrl(rawUrl)
+            normalizeManifestUrl(resolvedInput)
         } catch (error: IllegalArgumentException) {
             return AddPluginRepositoryResult.Error(error.message ?: getString(Res.string.plugins_error_enter_valid_url))
         }
@@ -669,10 +677,72 @@ actual object PluginRepository {
     private fun dedupeManifestUrls(urls: List<String>): List<String> =
         urls.map(::ensureManifestSuffix).distinct()
 
+    private fun sanitizeScheme(url: String): String {
+        val trimmed = url.trim()
+        val schemeEnd = trimmed.indexOf("://")
+        if (schemeEnd > 0) {
+            val scheme = trimmed.substring(0, schemeEnd).lowercase()
+            if (scheme != "http" && scheme != "https") {
+                return "https://${trimmed.substring(schemeEnd + 3)}"
+            }
+            return trimmed
+        }
+        return "https://$trimmed"
+    }
+
+    private fun isShortCode(input: String): Boolean {
+        val trimmed = input.trim()
+        if (trimmed.isEmpty()) return false
+        if (trimmed.contains("://")) return false
+        if (trimmed.contains("/") || trimmed.contains(".")) return false
+        return trimmed.all { it.isLetterOrDigit() || it == '-' || it == '_' }
+    }
+
+    private suspend fun resolveShortCode(code: String): String? {
+        val shortUrl = "https://cutt.ly/$code"
+        runCatching {
+            val response = httpRequestRaw(
+                method = "GET",
+                url = shortUrl,
+                headers = emptyMap(),
+                body = "",
+                followRedirects = false,
+            )
+            if (response.status in 301..302) {
+                val location = response.headers.entries
+                    .firstOrNull { it.key.equals("Location", ignoreCase = true) }
+                    ?.value
+                if (!location.isNullOrBlank()) {
+                    return sanitizeScheme(location)
+                }
+            }
+        }
+        return runCatching {
+            val response = httpRequestRaw(
+                method = "GET",
+                url = shortUrl,
+                headers = emptyMap(),
+                body = "",
+                followRedirects = true,
+            )
+            val finalUrl = response.url
+            if (finalUrl != shortUrl && response.status in 200..299) {
+                sanitizeScheme(finalUrl)
+            } else {
+                null
+            }
+        }.getOrNull()
+    }
+
     private fun ensureManifestSuffix(url: String): String {
         val path = url.substringBefore("?").trimEnd('/')
         val query = url.substringAfter("?", "")
-        val withSuffix = if (path.endsWith("/manifest.json")) path else "$path/manifest.json"
+        val lastSegment = path.substringAfterLast('/')
+        val withSuffix = if (lastSegment.endsWith(".json", ignoreCase = true)) {
+            path
+        } else {
+            "$path/manifest.json"
+        }
         return if (query.isEmpty()) withSuffix else "$withSuffix?$query"
     }
 
@@ -680,16 +750,9 @@ actual object PluginRepository {
         val trimmed = rawUrl.trim()
         require(trimmed.isNotEmpty()) { runBlocking { getString(Res.string.plugins_error_enter_repo_url) } }
 
-        val normalizedScheme = when {
-            trimmed.startsWith("http://") || trimmed.startsWith("https://") -> trimmed
-            else -> "https://$trimmed"
-        }
-
+        val normalizedScheme = sanitizeScheme(trimmed)
         val withoutFragment = normalizedScheme.substringBefore("#")
-        val query = withoutFragment.substringAfter("?", "")
-        val path = withoutFragment.substringBefore("?").trimEnd('/')
-        val manifestPath = if (path.endsWith("/manifest.json")) path else "$path/manifest.json"
-        return if (query.isEmpty()) manifestPath else "$manifestPath?$query"
+        return ensureManifestSuffix(withoutFragment)
     }
 
     private fun resolveEffectiveProfileId(profileId: Int): Int =

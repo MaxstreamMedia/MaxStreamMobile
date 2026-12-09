@@ -25,6 +25,9 @@ data class UserEntitlement(
     @SerialName("current_period_end") val currentPeriodEnd: String? = null,
     @SerialName("is_active") val isActive: Boolean = false,
 ) {
+    val isAdmin: Boolean
+        get() = isActive && planCode.equals("admin", ignoreCase = true)
+
     val displayPlanName: String
         get() = when (planCode.lowercase()) {
             "base_29" -> "Base Plan (₹29/mo)"
