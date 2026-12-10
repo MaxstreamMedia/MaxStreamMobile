@@ -1,7 +1,11 @@
 package com.nuvio.app.features.omni
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,15 +30,16 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
@@ -49,6 +54,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -56,12 +62,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
@@ -74,7 +88,6 @@ import com.nuvio.app.features.home.HomeCatalogSection
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.components.HomeCatalogRowSection
 import com.nuvio.app.features.home.components.HomeHeroSection
-import com.nuvio.app.features.streams.FilterChip
 import com.nuvio.app.features.streams.StreamBadgeSettingsRepository
 import com.nuvio.app.features.streams.StreamCard
 import com.nuvio.app.features.streams.StreamItem
@@ -98,8 +111,19 @@ fun OmniScreen(
     var searchResults by remember { mutableStateOf<List<OmniMediaItem>>(emptyList()) }
     var searchQuery by remember { mutableStateOf("") }
     var activeQuery by remember { mutableStateOf("") }
+    var isSearchOpen by remember { mutableStateOf(false) }
+    var showServerSheet by remember { mutableStateOf(false) }
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    val searchFocusRequester = remember { FocusRequester() }
+
+    val selectedIndex = remember(providers, selectedProvider) {
+        val idx = providers.indexOfFirst { it.scraperId == selectedProvider?.scraperId }
+        if (idx >= 0) idx else 0
+    }
+    val selectedServerLabel = remember(providers, selectedIndex) {
+        if (providers.isEmpty()) "Server 1" else "Server ${selectedIndex + 1}"
+    }
 
     var activeItem by remember { mutableStateOf<OmniMediaItem?>(null) }
     var activeDetail by remember { mutableStateOf<OmniMediaDetail?>(null) }
@@ -117,7 +141,7 @@ fun OmniScreen(
                 .onSuccess { rows -> homeRows = rows }
                 .onFailure { err ->
                     homeRows = emptyList()
-                    errorMessage = err.message ?: "Failed to load ${provider.name}"
+                    errorMessage = err.message ?: "Unable to load content"
                 }
             isLoading = false
         }
@@ -186,142 +210,59 @@ fun OmniScreen(
         }
     }
 
-    Column(
+    LaunchedEffect(isSearchOpen) {
+        if (isSearchOpen) {
+            runCatching { searchFocusRequester.requestFocus() }
+        }
+    }
+
+    val pullThresholdPx = with(LocalDensity.current) { 72.dp.toPx() }
+    var pullAccumulator by remember { mutableFloatStateOf(0f) }
+    val listState = rememberLazyListState()
+    val pullToSearchConnection = remember(listState, pullThresholdPx) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (available.y > 0f &&
+                    source == NestedScrollSource.UserInput &&
+                    listState.firstVisibleItemIndex == 0 &&
+                    listState.firstVisibleItemScrollOffset == 0
+                ) {
+                    pullAccumulator = (pullAccumulator + available.y).coerceAtMost(pullThresholdPx * 1.5f)
+                    if (pullAccumulator >= pullThresholdPx && !isSearchOpen) {
+                        isSearchOpen = true
+                        pullAccumulator = 0f
+                    }
+                } else if (available.y < 0f) {
+                    pullAccumulator = 0f
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                pullAccumulator = 0f
+                return Velocity.Zero
+            }
+        }
+    }
+
+    Box(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)),
+            .background(MaterialTheme.colorScheme.background),
     ) {
-        // Top Header + Pill Search Bar (matching Nuvio Home/Search style)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "Omni",
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onBackground,
-            )
-
-            Surface(
-                modifier = Modifier.weight(1f),
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Search,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    BasicTextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        singleLine = true,
-                        textStyle = MaterialTheme.typography.bodyMedium.copy(
-                            color = MaterialTheme.colorScheme.onSurface,
-                        ),
-                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = { runSearch(selectedProvider, searchQuery) }),
-                        modifier = Modifier.weight(1f),
-                        decorationBox = { inner ->
-                            if (searchQuery.isEmpty()) {
-                                Text(
-                                    text = selectedProvider?.let { "Search ${it.name}..." } ?: "Search Cloudstream...",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            inner()
-                        },
-                    )
-                    if (searchQuery.isNotEmpty() || activeQuery.isNotEmpty()) {
-                        IconButton(
-                            onClick = {
-                                searchQuery = ""
-                                activeQuery = ""
-                                searchResults = emptyList()
-                                loadProviderHome(selectedProvider)
-                            },
-                            modifier = Modifier.size(20.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = "Clear",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp),
-                            )
-                        }
-                    }
-                }
-            }
-
-            IconButton(
-                onClick = {
-                    scope.launch {
-                        val reloaded = OmniBridge.listProviders()
-                        providers = reloaded
-                        val current = selectedProvider?.let { sel ->
-                            reloaded.firstOrNull { it.scraperId == sel.scraperId }
-                        } ?: reloaded.firstOrNull()
-                        selectedProvider = current
-                        if (activeQuery.isNotBlank()) runSearch(current, activeQuery)
-                        else loadProviderHome(current)
-                    }
-                },
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Refresh,
-                    contentDescription = "Refresh Omni",
-                    tint = MaterialTheme.colorScheme.onBackground,
-                )
-            }
-        }
-
-        // Source Provider Filter Chips (matching ProviderFilterRow)
-        if (providers.isNotEmpty()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                providers.forEach { provider ->
-                    FilterChip(
-                        label = provider.name,
-                        isSelected = provider.scraperId == selectedProvider?.scraperId,
-                        onClick = { selectedProvider = provider },
-                    )
-                }
-            }
-        }
-
-        // Body
-        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+        // Main Content (Full-bleed Home style)
+        Box(modifier = Modifier.fillMaxSize()) {
             when {
                 !OmniBridge.isSupported -> {
                     OmniEmptyState(
                         title = "Omni requires Full Android Build",
-                        subtitle = "Cloudstream .cs3 extensions run on Android Full builds.",
+                        subtitle = "Extensions run on Android Full builds.",
                     )
                 }
                 providers.isEmpty() -> {
                     OmniEmptyState(
-                        title = "No Cloudstream Extensions Active",
-                        subtitle = "Push a Cloudstream repo from MaxStreamDashboard or enable plugins in Settings.",
+                        title = "No Servers Active",
+                        subtitle = "Enable or assign sources from your dashboard.",
                     )
                 }
                 isLoading -> {
@@ -331,15 +272,16 @@ fun OmniScreen(
                 }
                 errorMessage != null -> {
                     OmniEmptyState(
-                        title = "Unable to load ${selectedProvider?.name ?: "provider"}",
-                        subtitle = errorMessage.orEmpty(),
+                        title = "Unable to load $selectedServerLabel",
+                        subtitle = "Source temporarily unavailable. Try switching servers.",
                     )
                 }
                 activeQuery.isNotBlank() -> {
+                    val topGridPadding = if (isSearchOpen) 88.dp else 64.dp
                     if (searchResults.isEmpty()) {
                         OmniEmptyState(
                             title = "No results for \"$activeQuery\"",
-                            subtitle = "Try another Cloudstream source chip above or a different query.",
+                            subtitle = "Try another server or a different search query.",
                         )
                     } else {
                         LazyVerticalGrid(
@@ -347,11 +289,12 @@ fun OmniScreen(
                             contentPadding = PaddingValues(
                                 start = 16.dp,
                                 end = 16.dp,
-                                top = 8.dp,
+                                top = topGridPadding,
                                 bottom = nuvioSafeBottomPadding(88.dp),
                             ),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)),
                         ) {
                             items(searchResults, key = { it.url }) { item ->
                                 OmniNuvioPoster(item = item, onClick = { openItem(item) })
@@ -361,27 +304,27 @@ fun OmniScreen(
                 }
                 homeRows.isEmpty() -> {
                     OmniEmptyState(
-                        title = "No home catalog rows",
-                        subtitle = "Try searching above or selecting another Cloudstream extension.",
+                        title = "No catalog rows available",
+                        subtitle = "Pull down to search or switch servers.",
                     )
                 }
                 else -> {
-                    val listState = rememberLazyListState()
                     val itemsByUrl = remember(homeRows) {
                         homeRows.flatMap { it.items }.associateBy { it.url }
                     }
-                    val homeSections = remember(homeRows, selectedProvider) {
-                        val provName = selectedProvider?.name ?: "Omni"
+                    val providerName = selectedProvider?.name.orEmpty()
+                    val homeSections = remember(homeRows, selectedProvider, selectedServerLabel) {
                         homeRows.mapIndexed { idx, row ->
+                            val cleanTitle = sanitizeOmniTitle(row.title, providerName)
                             HomeCatalogSection(
-                                key = "omni_${selectedProvider?.scraperId}_${row.title}_$idx",
-                                title = row.title,
-                                subtitle = provName,
-                                addonName = provName,
+                                key = "omni_${selectedProvider?.scraperId}_${cleanTitle}_$idx",
+                                title = cleanTitle,
+                                subtitle = "",
+                                addonName = selectedServerLabel,
                                 target = CatalogTarget.Addon(
                                     manifestUrl = selectedProvider?.scraperId ?: "omni",
                                     contentType = "movie",
-                                    catalogId = row.title,
+                                    catalogId = cleanTitle,
                                 ),
                                 items = row.items.map { it.toMetaPreview() },
                             )
@@ -393,8 +336,11 @@ fun OmniScreen(
 
                     LazyColumn(
                         state = listState,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .nestedScroll(pullToSearchConnection),
                         contentPadding = PaddingValues(
-                            top = 4.dp,
+                            top = 0.dp,
                             bottom = nuvioSafeBottomPadding(88.dp),
                         ),
                         verticalArrangement = Arrangement.spacedBy(20.dp),
@@ -422,6 +368,221 @@ fun OmniScreen(
                         }
                     }
                 }
+            }
+        }
+
+        // Top-right Floating Controls (Search icon + Server Switcher Pill) or Expanded Pull-to-Search Bar
+        Column(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+        ) {
+            AnimatedVisibility(
+                visible = isSearchOpen || activeQuery.isNotBlank(),
+                enter = fadeIn() + slideInVertically { -it / 2 },
+                exit = fadeOut() + slideOutVertically { -it / 2 },
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Surface(
+                        modifier = Modifier.weight(1f),
+                        shape = CircleShape,
+                        color = Color.Black.copy(alpha = 0.72f),
+                        shadowElevation = 4.dp,
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = null,
+                                tint = Color.White.copy(alpha = 0.75f),
+                                modifier = Modifier.size(18.dp),
+                            )
+                            BasicTextField(
+                                value = searchQuery,
+                                onValueChange = { searchQuery = it },
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(color = Color.White),
+                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                keyboardActions = KeyboardActions(onSearch = { runSearch(selectedProvider, searchQuery) }),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .focusRequester(searchFocusRequester),
+                                decorationBox = { inner ->
+                                    if (searchQuery.isEmpty()) {
+                                        Text(
+                                            text = "Search $selectedServerLabel...",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = Color.White.copy(alpha = 0.6f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    inner()
+                                },
+                            )
+                            IconButton(
+                                onClick = {
+                                    searchQuery = ""
+                                    activeQuery = ""
+                                    searchResults = emptyList()
+                                    isSearchOpen = false
+                                    loadProviderHome(selectedProvider)
+                                },
+                                modifier = Modifier.size(20.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Close Search",
+                                    tint = Color.White.copy(alpha = 0.8f),
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                        }
+                    }
+
+                    if (providers.isNotEmpty()) {
+                        OmniServerPill(
+                            label = selectedServerLabel,
+                            onClick = { showServerSheet = true },
+                        )
+                    }
+                }
+            }
+
+            if (!isSearchOpen && activeQuery.isBlank()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Surface(
+                        onClick = { isSearchOpen = true },
+                        shape = CircleShape,
+                        color = Color.Black.copy(alpha = 0.48f),
+                    ) {
+                        Box(
+                            modifier = Modifier.size(36.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = "Search",
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+
+                    if (providers.isNotEmpty()) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        OmniServerPill(
+                            label = selectedServerLabel,
+                            onClick = { showServerSheet = true },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    // Server Switcher Bottom Sheet (Neutral aliases, no provider branding)
+    if (showServerSheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        NuvioModalBottomSheet(
+            onDismissRequest = { showServerSheet = false },
+            sheetState = sheetState,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Select Server",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    IconButton(
+                        onClick = {
+                            scope.launch {
+                                val reloaded = OmniBridge.listProviders()
+                                providers = reloaded
+                                val current = selectedProvider?.let { sel ->
+                                    reloaded.firstOrNull { it.scraperId == sel.scraperId }
+                                } ?: reloaded.firstOrNull()
+                                selectedProvider = current
+                                showServerSheet = false
+                                if (activeQuery.isNotBlank()) runSearch(current, activeQuery)
+                                else loadProviderHome(current)
+                            }
+                        },
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = "Refresh Servers",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+
+                providers.forEachIndexed { idx, provider ->
+                    val isSelected = provider.scraperId == selectedProvider?.scraperId
+                    val label = "Server ${idx + 1}"
+                    Surface(
+                        onClick = {
+                            selectedProvider = provider
+                            showServerSheet = false
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        color = if (isSelected) {
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                        },
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            if (isSelected) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = "Selected",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
             }
         }
     }
@@ -555,13 +716,13 @@ fun OmniScreen(
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 items(streamLinks, key = { "${it.url}_${it.name}" }) { link ->
-                                    val streamItem = remember(link) {
+                                    val streamItem = remember(link, selectedServerLabel) {
                                         StreamItem(
-                                            name = link.quality.ifBlank { link.source },
+                                            name = link.quality.ifBlank { selectedServerLabel },
                                             title = link.name,
-                                            description = link.source,
+                                            description = "",
                                             url = link.url,
-                                            addonName = link.source.ifBlank { selectedProvider?.name ?: "Omni" },
+                                            addonName = selectedServerLabel,
                                             addonId = currentItem.scraperId,
                                         )
                                     }
@@ -588,6 +749,53 @@ fun OmniScreen(
             }
         }
     }
+}
+
+@Composable
+private fun OmniServerPill(
+    label: String,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = Color.Black.copy(alpha = 0.48f),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White,
+            )
+            Icon(
+                imageVector = Icons.Rounded.KeyboardArrowDown,
+                contentDescription = "Switch Server",
+                tint = Color.White,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+    }
+}
+
+private fun sanitizeOmniTitle(rawTitle: String, providerName: String): String {
+    if (providerName.isBlank()) return rawTitle
+    val prefixes = listOf(
+        "$providerName - ",
+        "$providerName — ",
+        "$providerName: ",
+        "$providerName | ",
+    )
+    for (p in prefixes) {
+        if (rawTitle.startsWith(p, ignoreCase = true)) {
+            return rawTitle.drop(p.length).trim().ifBlank { rawTitle }
+        }
+    }
+    return rawTitle
 }
 
 private fun OmniMediaItem.toMetaPreview(): MetaPreview =
