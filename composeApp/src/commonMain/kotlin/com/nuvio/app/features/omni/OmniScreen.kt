@@ -1,8 +1,6 @@
 package com.nuvio.app.features.omni
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,7 +27,9 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -39,13 +39,12 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -61,15 +60,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.nuvio.app.core.ui.NuvioModalBottomSheet
+import com.nuvio.app.core.ui.NuvioPosterCard
+import com.nuvio.app.core.ui.NuvioPosterShape
 import com.nuvio.app.core.ui.nuvioSafeBottomPadding
 import com.nuvio.app.features.streams.FilterChip
+import com.nuvio.app.features.streams.StreamBadgeSettingsRepository
+import com.nuvio.app.features.streams.StreamCard
+import com.nuvio.app.features.streams.StreamItem
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -79,6 +85,11 @@ fun OmniScreen(
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
+    val streamBadgeSettings by remember {
+        StreamBadgeSettingsRepository.ensureLoaded()
+        StreamBadgeSettingsRepository.uiState
+    }.collectAsStateWithLifecycle()
+
     var providers by remember { mutableStateOf<List<OmniProviderInfo>>(emptyList()) }
     var selectedProvider by remember { mutableStateOf<OmniProviderInfo?>(null) }
     var homeRows by remember { mutableStateOf<List<OmniCatalogRow>>(emptyList()) }
@@ -179,27 +190,82 @@ fun OmniScreen(
             .background(MaterialTheme.colorScheme.background)
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top)),
     ) {
-        // Header
+        // Top Header + Pill Search Bar (matching Nuvio Home/Search style)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column {
-                Text(
-                    text = "Omni",
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground,
-                )
-                Text(
-                    text = "Cloudstream Direct Home & Search",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            Text(
+                text = "Omni",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground,
+            )
+
+            Surface(
+                modifier = Modifier.weight(1f),
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    BasicTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(
+                            color = MaterialTheme.colorScheme.onSurface,
+                        ),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { runSearch(selectedProvider, searchQuery) }),
+                        modifier = Modifier.weight(1f),
+                        decorationBox = { inner ->
+                            if (searchQuery.isEmpty()) {
+                                Text(
+                                    text = selectedProvider?.let { "Search ${it.name}..." } ?: "Search Cloudstream...",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            inner()
+                        },
+                    )
+                    if (searchQuery.isNotEmpty() || activeQuery.isNotEmpty()) {
+                        IconButton(
+                            onClick = {
+                                searchQuery = ""
+                                activeQuery = ""
+                                searchResults = emptyList()
+                                loadProviderHome(selectedProvider)
+                            },
+                            modifier = Modifier.size(20.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Clear",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+                }
             }
+
             IconButton(
                 onClick = {
                     scope.launch {
@@ -222,54 +288,13 @@ fun OmniScreen(
             }
         }
 
-        // Search Bar
-        OutlinedTextField(
-            value = searchQuery,
-            onValueChange = { searchQuery = it },
-            placeholder = {
-                Text(
-                    text = selectedProvider?.let { "Search ${it.name}..." } ?: "Search Cloudstream...",
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            },
-            leadingIcon = {
-                Icon(Icons.Rounded.Search, contentDescription = null)
-            },
-            trailingIcon = {
-                if (searchQuery.isNotEmpty() || activeQuery.isNotEmpty()) {
-                    IconButton(
-                        onClick = {
-                            searchQuery = ""
-                            activeQuery = ""
-                            searchResults = emptyList()
-                            loadProviderHome(selectedProvider)
-                        },
-                    ) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Clear")
-                    }
-                }
-            },
-            singleLine = true,
-            shape = RoundedCornerShape(14.dp),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { runSearch(selectedProvider, searchQuery) }),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = MaterialTheme.colorScheme.primary,
-                unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f),
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp),
-        )
-
-        // Provider Selector Chips
+        // Source Provider Filter Chips (matching ProviderFilterRow)
         if (providers.isNotEmpty()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 providers.forEach { provider ->
@@ -294,7 +319,7 @@ fun OmniScreen(
                 providers.isEmpty() -> {
                     OmniEmptyState(
                         title = "No Cloudstream Extensions Active",
-                        subtitle = "Push a Cloudstream repo from MaxStreamDashboard or enable plugins in Settings to browse here.",
+                        subtitle = "Push a Cloudstream repo from MaxStreamDashboard or enable plugins in Settings.",
                     )
                 }
                 isLoading -> {
@@ -312,7 +337,7 @@ fun OmniScreen(
                     if (searchResults.isEmpty()) {
                         OmniEmptyState(
                             title = "No results for \"$activeQuery\"",
-                            subtitle = "Try another Cloudstream provider chip above or a different query.",
+                            subtitle = "Try another Cloudstream source chip above or a different query.",
                         )
                     } else {
                         LazyVerticalGrid(
@@ -327,7 +352,7 @@ fun OmniScreen(
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             items(searchResults, key = { it.url }) { item ->
-                                OmniPosterCard(item = item, onClick = { openItem(item) })
+                                OmniNuvioPoster(item = item, onClick = { openItem(item) })
                             }
                         }
                     }
@@ -339,30 +364,54 @@ fun OmniScreen(
                     )
                 }
                 else -> {
+                    val heroItem = homeRows.firstOrNull()?.items?.firstOrNull()
                     LazyColumn(
                         contentPadding = PaddingValues(
-                            top = 4.dp,
+                            top = 6.dp,
                             bottom = nuvioSafeBottomPadding(88.dp),
                         ),
-                        verticalArrangement = Arrangement.spacedBy(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(20.dp),
                     ) {
+                        if (heroItem != null) {
+                            item(key = "omni_hero") {
+                                OmniHeroBanner(
+                                    item = heroItem,
+                                    providerName = selectedProvider?.name.orEmpty(),
+                                    onClick = { openItem(heroItem) },
+                                )
+                            }
+                        }
+
                         items(homeRows, key = { it.title }) { row ->
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Text(
-                                    text = row.title,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onBackground,
-                                    modifier = Modifier.padding(horizontal = 16.dp),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = row.title,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onBackground,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Text(
+                                        text = "${row.items.size}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                                 LazyRow(
                                     contentPadding = PaddingValues(horizontal = 16.dp),
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
                                     items(row.items, key = { it.url }) { item ->
-                                        OmniPosterCard(
+                                        OmniNuvioPoster(
                                             item = item,
                                             modifier = Modifier.width(118.dp),
                                             onClick = { openItem(item) },
@@ -377,7 +426,7 @@ fun OmniScreen(
         }
     }
 
-    // Detail + Episodes + Stream Links Bottom Sheet
+    // Sources & Episodes Bottom Sheet (reusing Nuvio's StreamCard style)
     val currentItem = activeItem
     if (currentItem != null) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -493,59 +542,43 @@ fun OmniScreen(
                             ) {
                                 CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
                                 Spacer(modifier = Modifier.width(10.dp))
-                                Text("Extracting stream links...")
+                                Text("Finding sources...")
                             }
                         } else if (streamLinks.isNotEmpty()) {
                             Text(
-                                text = "Available Streams (${streamLinks.size})",
+                                text = "Sources (${streamLinks.size})",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold,
                             )
                             LazyColumn(
-                                modifier = Modifier.height(240.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.height(260.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 items(streamLinks, key = { "${it.url}_${it.name}" }) { link ->
-                                    Surface(
+                                    val streamItem = remember(link) {
+                                        StreamItem(
+                                            name = link.quality.ifBlank { link.source },
+                                            title = link.name,
+                                            description = link.source,
+                                            url = link.url,
+                                            addonName = link.source.ifBlank { selectedProvider?.name ?: "Omni" },
+                                            addonId = currentItem.scraperId,
+                                        )
+                                    }
+                                    StreamCard(
+                                        stream = streamItem,
+                                        enabled = true,
+                                        appendInstantServiceToDefaultName = false,
+                                        showFileSizeBadges = streamBadgeSettings.showFileSizeBadges,
+                                        showAddonLogo = streamBadgeSettings.showAddonLogo,
+                                        badgePlacement = streamBadgeSettings.badgePlacement,
                                         onClick = {
                                             val playTitle = detail?.title ?: currentItem.title
                                             val playPoster = detail?.posterUrl ?: currentItem.posterUrl
                                             activeItem = null
                                             onPlayLink(playTitle, link, playPoster)
                                         },
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth().padding(12.dp),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    text = link.name,
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                )
-                                                Text(
-                                                    text = listOfNotNull(
-                                                        link.source.takeIf { it.isNotBlank() },
-                                                        link.quality.takeIf { it.isNotBlank() },
-                                                    ).joinToString(" • "),
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                )
-                                            }
-                                            Button(onClick = {
-                                                val playTitle = detail?.title ?: currentItem.title
-                                                val playPoster = detail?.posterUrl ?: currentItem.posterUrl
-                                                activeItem = null
-                                                onPlayLink(playTitle, link, playPoster)
-                                            }) {
-                                                Text("Play")
-                                            }
-                                        }
-                                    }
+                                    )
                                 }
                             }
                         }
@@ -558,18 +591,18 @@ fun OmniScreen(
 }
 
 @Composable
-private fun OmniPosterCard(
+private fun OmniHeroBanner(
     item: OmniMediaItem,
-    modifier: Modifier = Modifier,
+    providerName: String,
     onClick: () -> Unit,
 ) {
     Box(
-        modifier = modifier
-            .aspectRatio(2f / 3f)
-            .clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .height(210.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant),
     ) {
         AsyncImage(
             model = item.posterUrl,
@@ -582,23 +615,64 @@ private fun OmniPosterCard(
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        0.45f to Color.Transparent,
-                        1.0f to Color.Black.copy(alpha = 0.85f),
+                        0.2f to Color.Transparent,
+                        1.0f to Color.Black.copy(alpha = 0.9f),
                     ),
                 ),
         )
-        Text(
-            text = item.title,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = Color.White,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
+        Column(
             modifier = Modifier
                 .align(Alignment.BottomStart)
-                .padding(8.dp),
-        )
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (providerName.isNotBlank()) {
+                Text(
+                    text = providerName.uppercase(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            Text(
+                text = item.title,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Button(
+                onClick = onClick,
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color.White,
+                    contentColor = Color.Black,
+                ),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+            ) {
+                Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("Watch Now", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+            }
+        }
     }
+}
+
+@Composable
+private fun OmniNuvioPoster(
+    item: OmniMediaItem,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    NuvioPosterCard(
+        title = item.title,
+        imageUrl = item.posterUrl,
+        modifier = modifier,
+        shape = NuvioPosterShape.Poster,
+        detailLine = item.year?.toString(),
+        onClick = onClick,
+    )
 }
 
 @Composable
