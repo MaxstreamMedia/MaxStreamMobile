@@ -1,0 +1,57 @@
+name: Publish F-Droid Repo
+
+on:
+  workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  fdroid:
+    name: Build & Publish F-Droid Repository
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Set up Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Set up Python & fdroidserver
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y apksigner android-sdk-build-tools python3-pip
+          pip3 install fdroidserver
+
+      - name: Build Full Release APK
+        env:
+          GRADLE_OPTS: "-Xmx6144m -Dorg.gradle.jvmargs=-Xmx6144m"
+        run: ./gradlew :androidApp:assembleFullRelease --no-daemon --stacktrace
+
+      - name: Prepare F-Droid Repo
+        run: |
+          mkdir -p fdroid-site/fdroid/repo
+          cp androidApp/build/outputs/apk/full/release/*.apk fdroid-site/fdroid/repo/ || true
+          cp -r fastlane fdroid-site/fdroid/ || true
+          cd fdroid-site/fdroid
+          cat > config.yml << 'EOF'
+          repo_url: "https://maxstreammedia.github.io/MaxStreamMobile/fdroid/repo"
+          repo_name: "MaxStream Mobile F-Droid Repo"
+          repo_description: "Official MaxStream Mobile F-Droid repository."
+          EOF
+          fdroid update --create-metadata --use-date-from-apk || fdroid update --create-metadata
+
+      - name: Deploy F-Droid Repo to gh-pages
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./fdroid-site
+          publish_branch: gh-pages

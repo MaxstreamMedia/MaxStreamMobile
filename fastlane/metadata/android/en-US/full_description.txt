@@ -1,0 +1,6 @@
+MaxStream is an open-source media streaming and catalog client for Android featuring:
+- Stremio-compatible addon support
+- Cloudstream (.cs3) & JS extension support with Omni direct browsing
+- Multi-profile cloud sync across Mobile, Android TV, and Desktop
+- Preferred audio language sorting & stream language filters
+- Built-in player with external subtitle & audio sync support

@@ -1,0 +1,29 @@
+Categories:
+  - Multimedia
+License: GPL-3.0-only
+AuthorName: MaxStream Media
+SourceCode: https://github.com/MaxstreamMedia/MaxStreamMobile
+IssueTracker: https://github.com/MaxstreamMedia/MaxStreamMobile/issues
+
+AutoName: MaxStream
+Summary: Stream media with Stremio addons, Cloudstream extensions, and cloud sync
+Description: |-
+  MaxStream is a modern media client supporting Stremio addons, Cloudstream
+  (.cs3) extensions, Omni direct browsing, and synced profiles across devices.
+
+RepoType: git
+Repo: https://github.com/MaxstreamMedia/MaxStreamMobile.git
+
+Builds:
+  - versionName: '1.0.0'
+    versionCode: 1
+    commit: v1.0.0
+    subdir: androidApp
+    gradle:
+      - fullRelease
+    output: build/outputs/apk/full/release/androidApp-full-universal-release.apk
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags
+CurrentVersion: '1.0.0'
+CurrentVersionCode: 1

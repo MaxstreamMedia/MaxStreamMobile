@@ -21,11 +21,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -38,8 +38,6 @@ import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -58,7 +56,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
@@ -72,6 +69,11 @@ import com.nuvio.app.core.ui.NuvioModalBottomSheet
 import com.nuvio.app.core.ui.NuvioPosterCard
 import com.nuvio.app.core.ui.NuvioPosterShape
 import com.nuvio.app.core.ui.nuvioSafeBottomPadding
+import com.nuvio.app.features.catalog.CatalogTarget
+import com.nuvio.app.features.home.HomeCatalogSection
+import com.nuvio.app.features.home.MetaPreview
+import com.nuvio.app.features.home.components.HomeCatalogRowSection
+import com.nuvio.app.features.home.components.HomeHeroSection
 import com.nuvio.app.features.streams.FilterChip
 import com.nuvio.app.features.streams.StreamBadgeSettingsRepository
 import com.nuvio.app.features.streams.StreamCard
@@ -364,61 +366,59 @@ fun OmniScreen(
                     )
                 }
                 else -> {
-                    val heroItem = homeRows.firstOrNull()?.items?.firstOrNull()
+                    val listState = rememberLazyListState()
+                    val itemsByUrl = remember(homeRows) {
+                        homeRows.flatMap { it.items }.associateBy { it.url }
+                    }
+                    val homeSections = remember(homeRows, selectedProvider) {
+                        val provName = selectedProvider?.name ?: "Omni"
+                        homeRows.mapIndexed { idx, row ->
+                            HomeCatalogSection(
+                                key = "omni_${selectedProvider?.scraperId}_${row.title}_$idx",
+                                title = row.title,
+                                subtitle = provName,
+                                addonName = provName,
+                                target = CatalogTarget.Addon(
+                                    manifestUrl = selectedProvider?.scraperId ?: "omni",
+                                    contentType = "movie",
+                                    catalogId = row.title,
+                                ),
+                                items = row.items.map { it.toMetaPreview() },
+                            )
+                        }
+                    }
+                    val heroPreviews = remember(homeSections) {
+                        homeSections.firstOrNull()?.items?.take(6).orEmpty()
+                    }
+
                     LazyColumn(
+                        state = listState,
                         contentPadding = PaddingValues(
-                            top = 6.dp,
+                            top = 4.dp,
                             bottom = nuvioSafeBottomPadding(88.dp),
                         ),
                         verticalArrangement = Arrangement.spacedBy(20.dp),
                     ) {
-                        if (heroItem != null) {
+                        if (heroPreviews.isNotEmpty()) {
                             item(key = "omni_hero") {
-                                OmniHeroBanner(
-                                    item = heroItem,
-                                    providerName = selectedProvider?.name.orEmpty(),
-                                    onClick = { openItem(heroItem) },
+                                HomeHeroSection(
+                                    items = heroPreviews,
+                                    listState = listState,
+                                    showImdbRating = false,
+                                    onItemClick = { meta ->
+                                        itemsByUrl[meta.id]?.let(::openItem)
+                                    },
                                 )
                             }
                         }
 
-                        items(homeRows, key = { it.title }) { row ->
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        text = row.title,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onBackground,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    Text(
-                                        text = "${row.items.size}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                                LazyRow(
-                                    contentPadding = PaddingValues(horizontal = 16.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    items(row.items, key = { it.url }) { item ->
-                                        OmniNuvioPoster(
-                                            item = item,
-                                            modifier = Modifier.width(118.dp),
-                                            onClick = { openItem(item) },
-                                        )
-                                    }
-                                }
-                            }
+                        items(homeSections, key = { it.key }) { section ->
+                            HomeCatalogRowSection(
+                                section = section,
+                                onPosterClick = { meta ->
+                                    itemsByUrl[meta.id]?.let(::openItem)
+                                },
+                            )
                         }
                     }
                 }
@@ -590,74 +590,15 @@ fun OmniScreen(
     }
 }
 
-@Composable
-private fun OmniHeroBanner(
-    item: OmniMediaItem,
-    providerName: String,
-    onClick: () -> Unit,
-) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp)
-            .height(210.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant),
-    ) {
-        AsyncImage(
-            model = item.posterUrl,
-            contentDescription = item.title,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize(),
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0.2f to Color.Transparent,
-                        1.0f to Color.Black.copy(alpha = 0.9f),
-                    ),
-                ),
-        )
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (providerName.isNotBlank()) {
-                Text(
-                    text = providerName.uppercase(),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
-            Text(
-                text = item.title,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                color = Color.White,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Button(
-                onClick = onClick,
-                shape = CircleShape,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Color.White,
-                    contentColor = Color.Black,
-                ),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-            ) {
-                Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("Watch Now", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-            }
-        }
-    }
-}
+private fun OmniMediaItem.toMetaPreview(): MetaPreview =
+    MetaPreview(
+        id = url,
+        type = type,
+        name = title,
+        poster = posterUrl,
+        banner = posterUrl,
+        releaseInfo = year?.toString(),
+    )
 
 @Composable
 private fun OmniNuvioPoster(
