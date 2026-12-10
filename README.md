@@ -1,56 +1,38 @@
-<div align="center">
+<p align="center">
+  <img src="assets/brand/maxstream-icon.png" alt="MaxStream" width="96" />
+  <br />
+  <img src="assets/brand/app_logo_wordmark.png" alt="MaxStream Mobile" width="280" />
+</p>
 
-  <img src="https://nuvio.tv/assets/nuvio-app-logo-wordmark.webp" alt="Nuvio" width="320" />
+<p align="center">
+  Bring your own sources. MaxStream turns them into a unified library with artwork, ratings, subtitles, preferred audio language sorting, and synced progress across every screen.
+</p>
 
-  <p>
-    A free, open-source media app for your phone, your desktop, and the TV you already own.
-    <br />
-    Bring your own sources. Nuvio turns them into a library with artwork, ratings, subtitles, and your place saved on every screen.
-  </p>
+<p align="center">
+  <a href="https://github.com/MaxstreamMedia/MaxStreamMobile/releases/latest">GitHub Releases</a> ·
+  <a href="https://maxstreammedia.github.io/MaxStreamMobile/fdroid/repo">F-Droid Repo</a>
+</p>
 
-  [Website](https://nuvio.tv) · [GitHub releases](https://github.com/NuvioMedia/NuvioMobile/releases/latest) · [Support Nuvio](https://nuvio.tv/support)
+## Get MaxStream Mobile
 
-</div>
+- [Android APK](https://github.com/MaxstreamMedia/MaxStreamMobile/releases/latest)
+- [F-Droid Repository](https://maxstreammedia.github.io/MaxStreamMobile/fdroid/repo)
 
-## Get Nuvio Mobile
+## Features
 
-- [Android on Google Play](https://play.google.com/store/apps/details?id=com.nuvio.app)
-- [Android APK](https://github.com/NuvioMedia/NuvioMobile/releases/latest)
-- iOS via AltStore or SideStore: add [this source URL](https://raw.githubusercontent.com/NuvioMedia/NuvioMobile/cmp-rewrite/store.json) in the app's Sources section, then install Nuvio.
-- iOS beta builds: add [the beta source URL](https://raw.githubusercontent.com/NuvioMedia/NuvioMobile/cmp-rewrite/store-beta.json) instead to get pre-releases as well.
+- **Stremio Addons & Cloudstream Extensions:** Full support for Stremio manifests, Cloudstream `.cs3` extensions, and JS providers.
+- **Omni Direct Browsing:** Browse and search installed Cloudstream extension catalogs directly.
+- **Language Filtering & Auto-Sort:** Prioritize preferred audio languages (such as Hindi and English) and filter streams in one tap.
+- **Cloud Sync & Profiles:** Multi-profile cloud sync for watch progress, library, and managed addons across Mobile, TV, and Desktop.
 
-## Build from source
-
-```bash
-git clone https://github.com/NuvioMedia/NuvioMobile.git
-cd NuvioMobile
-```
-
-### Android
-
-Android development requires Android Studio and the Android SDK.
+## Build from Source
 
 ```bash
-./gradlew :androidApp:assembleFullDebug
+git clone https://github.com/MaxstreamMedia/MaxStreamMobile.git
+cd MaxStreamMobile
+./gradlew :androidApp:assembleFullRelease
 ```
-
-### iOS
-
-iOS development requires macOS and Xcode.
-
-```bash
-env NUVIO_IOS_DISTRIBUTION=full xcodebuild \
-  -project iosApp/iosApp.xcodeproj \
-  -scheme iosApp \
-  -configuration Debug \
-  -sdk iphonesimulator \
-  -derivedDataPath build/ios-derived-full-simulator \
-  CODE_SIGNING_ALLOWED=NO \
-  build
-```
-
-The shared app is built with Kotlin Multiplatform and Compose Multiplatform.
 
 ## License
 
-[GNU General Public License v3.0](./LICENSE)
+Licensed under the [GNU General Public License v3.0](LICENSE).
