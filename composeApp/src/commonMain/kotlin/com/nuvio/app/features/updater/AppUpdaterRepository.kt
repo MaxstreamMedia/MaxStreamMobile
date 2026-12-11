@@ -38,6 +38,15 @@ internal object AppUpdaterRepository {
     }
 
     suspend fun getLatestChannelUpdate(channel: UpdateChannel): Result<AppUpdate> = runCatching {
+        val primaryUpdate = fetchChannelUpdate(channel)
+        if (primaryUpdate != null) return@runCatching primaryUpdate
+        if (channel == UpdateChannel.STABLE) {
+            fetchChannelUpdate(UpdateChannel.BETA)?.let { return@runCatching it }
+        }
+        throw NoChannelReleaseException()
+    }
+
+    private suspend fun fetchChannelUpdate(channel: UpdateChannel): AppUpdate? {
         val response = httpRequestRaw(
             method = "GET",
             url = "https://api.github.com/repos/MaxstreamMedia/MaxStreamMobile/${releasePath(channel)}",
@@ -48,12 +57,11 @@ internal object AppUpdaterRepository {
             body = "",
         )
         currentCoroutineContext().ensureActive()
-        if (response.status == 404) throw NoChannelReleaseException()
+        if (response.status == 404) return null
         if (response.status !in 200..299) {
             error(getString(Res.string.updates_github_api_error, response.status))
         }
-        selectUpdate(response.body, channel, AppUpdaterPlatform.getSupportedAbis())
-            ?: throw NoChannelReleaseException()
+        return selectUpdate(response.body, channel, AppUpdaterPlatform.getSupportedAbis())
     }
 
     internal fun releasePath(channel: UpdateChannel): String = when (channel) {

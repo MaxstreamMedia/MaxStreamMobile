@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: pr-full-debug-build-${{ github.event.pull_request.number || github.ref }}
@@ -44,35 +44,47 @@ jobs:
           fi
 
       - name: Prepare CI signing config
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.NUVIO_RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_KEY_ALIAS: ${{ secrets.NUVIO_RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.NUVIO_RELEASE_KEY_PASSWORD }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.NUVIO_RELEASE_STORE_PASSWORD }}
         run: |
-          keytool -genkeypair \
-            -v \
-            -keystore "ci-release.jks" \
-            -storepass android \
-            -alias androiddebugkey \
-            -keypass android \
-            -dname "CN=Android Debug,O=Android,C=US" \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10000
+          if [ -n "$RELEASE_KEYSTORE_BASE64" ] && [ -n "$RELEASE_KEY_ALIAS" ] && [ -n "$RELEASE_KEY_PASSWORD" ] && [ -n "$RELEASE_STORE_PASSWORD" ]; then
+            printf '%s' "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "${RUNNER_TEMP}/ci-release.jks"
+            STORE_PATH="${RUNNER_TEMP}/ci-release.jks"
+            ALIAS="$RELEASE_KEY_ALIAS"
+            KEY_PASS="$RELEASE_KEY_PASSWORD"
+            STORE_PASS="$RELEASE_STORE_PASSWORD"
+          else
+            STORE_PATH=".github/signing/maxstream-ci.jks"
+            ALIAS="maxstreamci"
+            KEY_PASS="android"
+            STORE_PASS="android"
+          fi
 
           {
             echo ""
-            echo "NUVIO_RELEASE_STORE_FILE=ci-release.jks"
-            echo "NUVIO_RELEASE_KEY_ALIAS=androiddebugkey"
-            echo "NUVIO_RELEASE_KEY_PASSWORD=android"
-            echo "NUVIO_RELEASE_STORE_PASSWORD=android"
+            echo "NUVIO_RELEASE_STORE_FILE=${STORE_PATH}"
+            echo "NUVIO_RELEASE_KEY_ALIAS=${ALIAS}"
+            echo "NUVIO_RELEASE_KEY_PASSWORD=${KEY_PASS}"
+            echo "NUVIO_RELEASE_STORE_PASSWORD=${STORE_PASS}"
           } >> local.properties
+
+          VERSION_CODE=$((2000 + GITHUB_RUN_NUMBER))
+          VERSION_NAME="1.2.${GITHUB_RUN_NUMBER}"
+          echo "MAXSTREAM_VERSION_CODE=${VERSION_CODE}" >> "$GITHUB_ENV"
+          echo "MAXSTREAM_VERSION_NAME=${VERSION_NAME}" >> "$GITHUB_ENV"
 
       - name: Build fullDebug APK
         env:
           GRADLE_OPTS: "-Xmx6144m -Dorg.gradle.jvmargs=-Xmx6144m"
-        run: ./gradlew :androidApp:assembleFullDebug -Pnuvio.android.distribution=full -Pnuvio.ios.distribution=appstore --no-daemon --stacktrace
+        run: ./gradlew :androidApp:assembleFullDebug -Pnuvio.android.distribution=full -Pnuvio.ios.distribution=appstore -Pnuvio.app.versionCode="${MAXSTREAM_VERSION_CODE}" -Pnuvio.app.versionName="${MAXSTREAM_VERSION_NAME}" --no-daemon --stacktrace
 
       - name: Build fullRelease APK
         env:
           GRADLE_OPTS: "-Xmx6144m -Dorg.gradle.jvmargs=-Xmx6144m"
-        run: ./gradlew :androidApp:assembleFullRelease -Pnuvio.android.distribution=full -Pnuvio.ios.distribution=appstore --no-daemon --stacktrace
+        run: ./gradlew :androidApp:assembleFullRelease -Pnuvio.android.distribution=full -Pnuvio.ios.distribution=appstore -Pnuvio.app.versionCode="${MAXSTREAM_VERSION_CODE}" -Pnuvio.app.versionName="${MAXSTREAM_VERSION_NAME}" --no-daemon --stacktrace
 
       - name: Upload fullDebug universal APK
         uses: actions/upload-artifact@v7
@@ -137,3 +149,21 @@ jobs:
           path: androidApp/build/outputs/apk/full/release/*x86_64*.apk
           if-no-files-found: ignore
           retention-days: 7
+
+      - name: Publish GitHub Release for In-App Updater
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v${MAXSTREAM_VERSION_NAME}"
+          TITLE="MaxStream Mobile ${MAXSTREAM_VERSION_NAME}"
+          PRERELEASE_FLAG=""
+          if [ "${GITHUB_REF_NAME}" != "cmp-rewrite" ] && [ "${GITHUB_REF_NAME}" != "main" ]; then
+            PRERELEASE_FLAG="--prerelease"
+          fi
+          gh release delete "$TAG" --yes 2>/dev/null || true
+          gh release create "$TAG" androidApp/build/outputs/apk/full/release/*.apk \
+            --target "${GITHUB_SHA}" \
+            --title "$TITLE" \
+            --notes "Automated MaxStream Mobile build ${MAXSTREAM_VERSION_NAME} (versionCode ${MAXSTREAM_VERSION_CODE}) from ${GITHUB_REF_NAME}." \
+            $PRERELEASE_FLAG
