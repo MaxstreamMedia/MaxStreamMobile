@@ -625,8 +625,7 @@ fun OmniScreen(
                 .background(MaterialTheme.colorScheme.background),
         ) {
             ArtworkBackdrop(
-                backdropState = backdropState,
-                modifier = Modifier.fillMaxSize(),
+                image = backdropState,
             )
             Box(
                 modifier = Modifier
