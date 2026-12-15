@@ -117,7 +117,12 @@ fun OmniScreen(
         StreamBadgeSettingsRepository.uiState
     }.collectAsStateWithLifecycle()
 
-    var providers by remember { mutableStateOf<List<OmniProviderInfo>>(emptyList()) }
+    var rawProviders by remember { mutableStateOf<List<OmniProviderInfo>>(emptyList()) }
+    val overrides by OmniSourceOverridesRepository.overrides.collectAsStateWithLifecycle()
+    val resolvedProviders = remember(rawProviders, overrides) {
+        OmniSourceOverridesRepository.resolveProviders(rawProviders, overrides)
+    }
+    val providers = remember(resolvedProviders) { resolvedProviders.map { it.provider } }
     var selectedProvider by remember { mutableStateOf<OmniProviderInfo?>(null) }
     var homeRows by remember { mutableStateOf<List<OmniCatalogRow>>(emptyList()) }
     var searchResults by remember { mutableStateOf<List<OmniMediaItem>>(emptyList()) }
@@ -129,13 +134,11 @@ fun OmniScreen(
     var errorMessage by remember { mutableStateOf<String?>(null) }
     val searchFocusRequester = remember { FocusRequester() }
 
-    val selectedIndex = remember(providers, selectedProvider) {
-        val idx = providers.indexOfFirst { it.scraperId == selectedProvider?.scraperId }
-        if (idx >= 0) idx else 0
+    val selectedResolved = remember(resolvedProviders, selectedProvider) {
+        resolvedProviders.firstOrNull { it.provider.scraperId == selectedProvider?.scraperId }
+            ?: resolvedProviders.firstOrNull()
     }
-    val selectedServerLabel = remember(providers, selectedIndex) {
-        if (providers.isEmpty()) "Server 1" else "Server ${selectedIndex + 1}"
-    }
+    val selectedServerLabel = selectedResolved?.displayLabel ?: "Server 1"
 
     var activeItem by remember { mutableStateOf<OmniMediaItem?>(null) }
     var activeDetail by remember { mutableStateOf<OmniMediaDetail?>(null) }
@@ -205,10 +208,12 @@ fun OmniScreen(
 
     LaunchedEffect(Unit) {
         if (OmniBridge.isSupported) {
+            OmniSourceOverridesRepository.refresh()
             val loaded = OmniBridge.listProviders()
-            providers = loaded
-            if (loaded.isNotEmpty() && selectedProvider == null) {
-                selectedProvider = loaded.first()
+            rawProviders = loaded
+            val visible = OmniSourceOverridesRepository.resolveProviders(loaded)
+            if (visible.isNotEmpty() && (selectedProvider == null || visible.none { it.provider.scraperId == selectedProvider?.scraperId })) {
+                selectedProvider = visible.first().provider
             }
         }
     }
@@ -534,11 +539,13 @@ fun OmniScreen(
                     IconButton(
                         onClick = {
                             scope.launch {
+                                OmniSourceOverridesRepository.refresh()
                                 val reloaded = OmniBridge.listProviders()
-                                providers = reloaded
+                                rawProviders = reloaded
+                                val visible = OmniSourceOverridesRepository.resolveProviders(reloaded)
                                 val current = selectedProvider?.let { sel ->
-                                    reloaded.firstOrNull { it.scraperId == sel.scraperId }
-                                } ?: reloaded.firstOrNull()
+                                    visible.firstOrNull { it.provider.scraperId == sel.scraperId }?.provider
+                                } ?: visible.firstOrNull()?.provider
                                 selectedProvider = current
                                 showServerSheet = false
                                 if (activeQuery.isNotBlank()) runSearch(current, activeQuery)
@@ -560,9 +567,9 @@ fun OmniScreen(
                         .heightIn(max = 360.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    itemsIndexed(providers, key = { _, p -> p.scraperId }) { idx, provider ->
+                    itemsIndexed(resolvedProviders, key = { _, item -> item.provider.scraperId }) { _, item ->
+                        val provider = item.provider
                         val isSelected = provider.scraperId == selectedProvider?.scraperId
-                        val label = "Server ${idx + 1}"
                         Surface(
                             onClick = {
                                 selectedProvider = provider
@@ -582,12 +589,23 @@ fun OmniScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = item.displayLabel,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    if (!item.tags.isNullOrBlank()) {
+                                        Text(
+                                            text = item.tags,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
                                 if (isSelected) {
                                     Icon(
                                         imageVector = Icons.Rounded.Check,
