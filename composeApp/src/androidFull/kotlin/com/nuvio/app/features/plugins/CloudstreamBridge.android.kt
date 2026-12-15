@@ -1,5 +1,6 @@
 package com.nuvio.app.features.plugins
 
+import com.nuvio.app.features.omni.OmniSourceOverridesRepository
 import com.nuvio.app.features.plugins.cloudstream.ExternalExtensionLoader
 import com.nuvio.app.features.plugins.cloudstream.ExternalExtensionRunner
 import com.nuvio.app.features.plugins.cloudstream.ExternalRepoParser
@@ -17,9 +18,17 @@ internal object CloudstreamBridge {
         previousScrapers: Map<String, PluginScraper>,
     ): Pair<PluginRepositoryItem, List<PluginScraper>>? {
         val parsed = ExternalRepoParser.tryParse(manifestUrl) ?: return null
+        OmniSourceOverridesRepository.refresh()
+        val allowedPlugins = parsed.plugins.filter { entry ->
+            OmniSourceOverridesRepository.isAllowed(
+                scraperId = entry.internalName,
+                name = entry.name,
+                repoUrl = manifestUrl,
+            )
+        }
 
         val scrapers = coroutineScope {
-            parsed.plugins.map { entry ->
+            allowedPlugins.map { entry ->
                 async {
                     val scraperId = "${manifestUrl.lowercase()}:${entry.internalName}"
                     ExternalExtensionLoader.downloadExtension(scraperId, entry.url)

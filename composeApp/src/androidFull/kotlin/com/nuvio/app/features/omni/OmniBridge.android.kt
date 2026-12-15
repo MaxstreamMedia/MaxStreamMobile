@@ -45,6 +45,8 @@ actual object OmniBridge {
                 scraperId = scraper.id,
                 name = scraper.name,
                 language = scraper.contentLanguage.firstOrNull().orEmpty(),
+                iconUrl = scraper.logo,
+                repositoryUrl = scraper.repositoryUrl,
             )
         }
     }

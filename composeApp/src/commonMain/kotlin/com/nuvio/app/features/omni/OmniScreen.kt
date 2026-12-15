@@ -5,6 +5,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,6 +30,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -129,12 +131,23 @@ fun OmniScreen(
     var errorMessage by remember { mutableStateOf<String?>(null) }
     val searchFocusRequester = remember { FocusRequester() }
 
+    val overrides by OmniSourceOverridesRepository.overrides.collectAsStateWithLifecycle()
+    val isIconGridMode = remember(overrides) { OmniSourceOverridesRepository.isIconGridMode(overrides) }
+
     val selectedIndex = remember(providers, selectedProvider) {
         val idx = providers.indexOfFirst { it.scraperId == selectedProvider?.scraperId }
         if (idx >= 0) idx else 0
     }
-    val selectedServerLabel = remember(providers, selectedIndex) {
-        if (providers.isEmpty()) "Server 1" else "Server ${selectedIndex + 1}"
+    val selectedServerLabel = remember(providers, selectedIndex, overrides) {
+        val current = providers.getOrNull(selectedIndex)
+        if (current == null) {
+            "Server 1"
+        } else {
+            OmniSourceOverridesRepository.findOverride(current.scraperId, current.name, overrides)
+                ?.displayAlias
+                ?.takeIf { it.isNotBlank() }
+                ?: "Server ${selectedIndex + 1}"
+        }
     }
 
     var activeItem by remember { mutableStateOf<OmniMediaItem?>(null) }
@@ -205,7 +218,8 @@ fun OmniScreen(
 
     LaunchedEffect(Unit) {
         if (OmniBridge.isSupported) {
-            val loaded = OmniBridge.listProviders()
+            OmniSourceOverridesRepository.refresh()
+            val loaded = OmniSourceOverridesRepository.filterProviders(OmniBridge.listProviders())
             providers = loaded
             if (loaded.isNotEmpty() && selectedProvider == null) {
                 selectedProvider = loaded.first()
@@ -534,7 +548,8 @@ fun OmniScreen(
                     IconButton(
                         onClick = {
                             scope.launch {
-                                val reloaded = OmniBridge.listProviders()
+                                OmniSourceOverridesRepository.refresh(force = true)
+                                val reloaded = OmniSourceOverridesRepository.filterProviders(OmniBridge.listProviders())
                                 providers = reloaded
                                 val current = selectedProvider?.let { sel ->
                                     reloaded.firstOrNull { it.scraperId == sel.scraperId }
@@ -554,47 +569,120 @@ fun OmniScreen(
                     }
                 }
 
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 360.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    itemsIndexed(providers, key = { _, p -> p.scraperId }) { idx, provider ->
-                        val isSelected = provider.scraperId == selectedProvider?.scraperId
-                        val label = "Server ${idx + 1}"
-                        Surface(
-                            onClick = {
-                                selectedProvider = provider
-                                showServerSheet = false
-                            },
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (isSelected) {
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-                            } else {
-                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-                            },
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
+                if (isIconGridMode) {
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(minSize = 84.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 380.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        gridItemsIndexed(providers, key = { _, p -> p.scraperId }) { idx, provider ->
+                            val isSelected = provider.scraperId == selectedProvider?.scraperId
+                            val override = OmniSourceOverridesRepository.findOverride(provider.scraperId, provider.name, overrides)
+                            val resolvedIcon = override?.iconUrl?.takeIf { it.isNotBlank() } ?: provider.iconUrl
+                            val fallbackLabel = override?.displayAlias?.takeIf { it.isNotBlank() } ?: "S${idx + 1}"
+                            Surface(
+                                onClick = {
+                                    selectedProvider = provider
+                                    showServerSheet = false
+                                },
+                                shape = RoundedCornerShape(16.dp),
+                                border = BorderStroke(
+                                    width = if (isSelected) 2.dp else 1.dp,
+                                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                                ),
+                                color = if (isSelected) {
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                                },
                             ) {
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                                if (isSelected) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Check,
-                                        contentDescription = "Selected",
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(20.dp),
-                                    )
+                                Box(
+                                    modifier = Modifier
+                                        .aspectRatio(1f)
+                                        .padding(14.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (!resolvedIcon.isNullOrBlank()) {
+                                        AsyncImage(
+                                            model = resolvedIcon,
+                                            contentDescription = fallbackLabel,
+                                            contentScale = ContentScale.Fit,
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .clip(RoundedCornerShape(10.dp)),
+                                        )
+                                    } else {
+                                        Text(
+                                            text = fallbackLabel.take(3).uppercase(),
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 360.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        itemsIndexed(providers, key = { _, p -> p.scraperId }) { idx, provider ->
+                            val isSelected = provider.scraperId == selectedProvider?.scraperId
+                            val override = OmniSourceOverridesRepository.findOverride(provider.scraperId, provider.name, overrides)
+                            val label = override?.displayAlias?.takeIf { it.isNotBlank() } ?: "Server ${idx + 1}"
+                            val tags = override?.tags?.takeIf { it.isNotBlank() }
+                            Surface(
+                                onClick = {
+                                    selectedProvider = provider
+                                    showServerSheet = false
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (isSelected) {
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                                },
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                        if (tags != null) {
+                                            Text(
+                                                text = tags,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                    if (isSelected) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = "Selected",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
                                 }
                             }
                         }

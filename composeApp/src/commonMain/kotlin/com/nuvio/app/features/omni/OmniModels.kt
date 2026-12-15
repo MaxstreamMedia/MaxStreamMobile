@@ -5,6 +5,8 @@ data class OmniProviderInfo(
     val name: String,
     val mainUrl: String = "",
     val language: String = "",
+    val iconUrl: String? = null,
+    val repositoryUrl: String? = null,
 )
 
 data class OmniMediaItem(

@@ -21,6 +21,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.nuvio.app.features.omni.OmniBridge
+import com.nuvio.app.features.omni.OmniSourceOverridesRepository
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -86,7 +87,9 @@ internal fun MainTabsDestination(
         val navBarGlowEnabled by ThemeSettingsRepository.navBarGlowEnabled.collectAsStateWithLifecycle()
         var omniAvailable by remember { mutableStateOf(false) }
         LaunchedEffect(selectedTab) {
-            omniAvailable = OmniBridge.isSupported && OmniBridge.listProviders().isNotEmpty()
+            OmniSourceOverridesRepository.refresh()
+            val allowed = OmniSourceOverridesRepository.filterProviders(OmniBridge.listProviders())
+            omniAvailable = OmniBridge.isSupported && allowed.isNotEmpty()
         }
         val floatingNavigationItems = buildList {
             add(
