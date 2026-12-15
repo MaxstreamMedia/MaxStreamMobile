@@ -1248,8 +1248,7 @@ internal fun MainAppContent(
             } else {
                 val omniMeta = decodeOmniProgressId(item.parentMetaId)
                 if (omniMeta != null) {
-                    val sourceUrl = item.lastSourceUrl?.takeIf { it.isNotBlank() }
-                        ?: item.videoId.takeIf { it.startsWith("http", ignoreCase = true) }
+                    val sourceUrl = item.videoId.takeIf { it.startsWith("http", ignoreCase = true) }
                     if (sourceUrl != null) {
                         val launch = PlayerLaunch(
                             profileId = activePlaybackProfileId,
@@ -1266,9 +1265,9 @@ internal fun MainAppContent(
                             episodeNumber = item.episodeNumber,
                             episodeTitle = item.episodeTitle,
                             episodeThumbnail = item.episodeThumbnail,
-                            streamTitle = item.lastStreamTitle ?: item.title,
-                            streamSubtitle = item.lastStreamSubtitle,
-                            providerName = item.providerName,
+                            streamTitle = item.title,
+                            streamSubtitle = null,
+                            providerName = null,
                             providerAddonId = "omni",
                             contentType = item.parentMetaType,
                             videoId = item.videoId,
