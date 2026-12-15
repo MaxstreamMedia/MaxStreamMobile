@@ -1267,7 +1267,7 @@ internal fun MainAppContent(
                             episodeThumbnail = item.episodeThumbnail,
                             streamTitle = item.title,
                             streamSubtitle = null,
-                            providerName = null,
+                            providerName = "",
                             providerAddonId = "omni",
                             contentType = item.parentMetaType,
                             videoId = item.videoId,
