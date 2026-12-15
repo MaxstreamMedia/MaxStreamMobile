@@ -111,6 +111,8 @@ import com.nuvio.app.features.downloads.DownloadsRepository
 import com.nuvio.app.features.home.HomeCatalogSection
 import com.nuvio.app.features.home.HomeCatalogSettingsRepository
 import com.nuvio.app.features.home.HomeRepository
+import com.nuvio.app.features.omni.decodeOmniProgressId
+import com.nuvio.app.features.omni.encodeOmniProgressId
 import com.nuvio.app.features.home.buildAddonCatalogRefreshSignature
 import com.nuvio.app.features.home.buildHomeCatalogDefinitions
 import com.nuvio.app.features.home.opensDetails
@@ -1244,25 +1246,67 @@ internal fun MainAppContent(
                     }
                 }
             } else {
-                launchPlaybackWithDownloadPreference(
-                    type = item.parentMetaType,
-                    videoId = item.videoId,
-                    parentMetaId = item.parentMetaId,
-                    parentMetaType = item.parentMetaType,
-                    title = item.title,
-                    logo = item.logo,
-                    poster = item.poster,
-                    background = item.playbackBackground(),
-                    seasonNumber = item.seasonNumber,
-                    episodeNumber = item.episodeNumber,
-                    episodeTitle = item.episodeTitle,
-                    episodeThumbnail = item.episodeThumbnail,
-                    pauseDescription = item.pauseDescription,
-                    resumePositionMs = item.resumePositionMs,
-                    resumeProgressFraction = item.resumeProgressFraction,
-                    manualSelection = manualSelection,
-                    startFromBeginning = startFromBeginning,
-                )
+                val omniMeta = decodeOmniProgressId(item.parentMetaId)
+                if (omniMeta != null) {
+                    val sourceUrl = item.lastSourceUrl?.takeIf { it.isNotBlank() }
+                        ?: item.videoId.takeIf { it.startsWith("http", ignoreCase = true) }
+                    if (sourceUrl != null) {
+                        val launch = PlayerLaunch(
+                            profileId = activePlaybackProfileId,
+                            title = item.title,
+                            sourceUrl = sourceUrl,
+                            sourceHeaders = emptyMap(),
+                            sourceResponseHeaders = emptyMap(),
+                            externalSubtitles = emptyList(),
+                            streamType = null,
+                            logo = item.logo,
+                            poster = item.poster,
+                            background = item.playbackBackground(),
+                            seasonNumber = item.seasonNumber,
+                            episodeNumber = item.episodeNumber,
+                            episodeTitle = item.episodeTitle,
+                            episodeThumbnail = item.episodeThumbnail,
+                            streamTitle = item.lastStreamTitle ?: item.title,
+                            streamSubtitle = item.lastStreamSubtitle,
+                            providerName = item.providerName,
+                            providerAddonId = "omni",
+                            contentType = item.parentMetaType,
+                            videoId = item.videoId,
+                            parentMetaId = item.parentMetaId,
+                            parentMetaType = item.parentMetaType,
+                            initialPositionMs = if (startFromBeginning) 0L else item.resumePositionMs ?: 0L,
+                            initialProgressFraction = if (startFromBeginning) null else item.resumeProgressFraction,
+                        )
+                        if (playerSettingsUiState.externalPlayerEnabled) {
+                            coroutineScope.launch { openExternalPlayback(launch) }
+                        } else {
+                            val launchId = PlayerLaunchStore.put(launch)
+                            navController.navigate(PlayerRoute(launchId = launchId, title = launch.title))
+                        }
+                    } else {
+                        selectedTab = AppScreenTab.Omni
+                    }
+                } else {
+                    launchPlaybackWithDownloadPreference(
+                        type = item.parentMetaType,
+                        videoId = item.videoId,
+                        parentMetaId = item.parentMetaId,
+                        parentMetaType = item.parentMetaType,
+                        title = item.title,
+                        logo = item.logo,
+                        poster = item.poster,
+                        background = item.playbackBackground(),
+                        seasonNumber = item.seasonNumber,
+                        episodeNumber = item.episodeNumber,
+                        episodeTitle = item.episodeTitle,
+                        episodeThumbnail = item.episodeThumbnail,
+                        pauseDescription = item.pauseDescription,
+                        resumePositionMs = item.resumePositionMs,
+                        resumeProgressFraction = item.resumeProgressFraction,
+                        manualSelection = manualSelection,
+                        startFromBeginning = startFromBeginning,
+                    )
+                }
             }
         }
 
@@ -1409,6 +1453,12 @@ internal fun MainAppContent(
                             AppTabActions(
                                 onCatalogClick = onCatalogClick,
                                 onOmniPlayLink = { title, link, poster ->
+                                    val encodedOmniId = encodeOmniProgressId(
+                                        scraperId = link.scraperId,
+                                        itemUrl = link.itemUrl,
+                                        title = title,
+                                        posterUrl = poster,
+                                    )
                                     val launch = PlayerLaunch(
                                         profileId = activePlaybackProfileId,
                                         title = title,
@@ -1430,7 +1480,7 @@ internal fun MainAppContent(
                                         providerAddonId = "omni",
                                         contentType = "movie",
                                         videoId = link.url,
-                                        parentMetaId = link.url,
+                                        parentMetaId = encodedOmniId,
                                         parentMetaType = "movie",
                                         initialPositionMs = 0L,
                                         initialProgressFraction = null,

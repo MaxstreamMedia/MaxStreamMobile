@@ -46,4 +46,6 @@ data class OmniStreamLink(
     val url: String,
     val quality: String = "",
     val headers: Map<String, String> = emptyMap(),
+    val scraperId: String = "",
+    val itemUrl: String = "",
 )

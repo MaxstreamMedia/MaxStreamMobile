@@ -789,8 +789,12 @@ fun OmniScreen(
                                     onClick = {
                                         val playTitle = activeDetail?.title ?: currentItem.title
                                         val playPoster = activeDetail?.posterUrl ?: currentItem.posterUrl
+                                        val enrichedLink = link.copy(
+                                            scraperId = currentItem.scraperId,
+                                            itemUrl = currentItem.url,
+                                        )
                                         activeItem = null
-                                        onPlayLink(playTitle, link, playPoster)
+                                        onPlayLink(playTitle, enrichedLink, playPoster)
                                     },
                                 )
                             }

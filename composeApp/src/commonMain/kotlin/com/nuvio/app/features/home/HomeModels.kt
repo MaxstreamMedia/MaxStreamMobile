@@ -69,7 +69,7 @@ internal fun shouldShowHomeHeroSlot(
     hasHeroItems: Boolean,
     isResolvingHeroSources: Boolean,
     hasRenderableHomeRows: Boolean,
-): Boolean = heroEnabled && (hasHeroItems || isResolvingHeroSources || hasRenderableHomeRows)
+): Boolean = heroEnabled && (hasHeroItems || isResolvingHeroSources)
 
 internal data class CatalogRequest(
     val addon: ManagedAddon,

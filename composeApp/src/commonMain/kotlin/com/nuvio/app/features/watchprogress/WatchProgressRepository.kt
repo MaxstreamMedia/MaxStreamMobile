@@ -10,6 +10,7 @@ import com.nuvio.app.features.addons.AddonsUiState
 import com.nuvio.app.features.addons.enabledAddons
 import com.nuvio.app.features.details.MetaDetails
 import com.nuvio.app.features.details.MetaDetailsRepository
+import com.nuvio.app.features.omni.decodeOmniProgressId
 import com.nuvio.app.features.player.PlayerPlaybackSnapshot
 import com.nuvio.app.features.profiles.ProfilePreload
 import com.nuvio.app.features.profiles.ProfileRepository
@@ -919,16 +920,19 @@ object WatchProgressRepository {
         else -> WatchProgressDeltaDecision(WatchProgressDeltaDecisionType.IGNORE)
     }
 
-    private fun ProgressSyncRecord.toWatchProgressEntry(cached: WatchProgressEntry?): WatchProgressEntry =
-        WatchProgressEntry(
+    private fun ProgressSyncRecord.toWatchProgressEntry(cached: WatchProgressEntry?): WatchProgressEntry {
+        val omniMeta = decodeOmniProgressId(contentId)
+        return WatchProgressEntry(
             contentType = contentType,
             parentMetaId = contentId,
             parentMetaType = cached?.parentMetaType ?: contentType,
             videoId = videoId,
-            title = cached?.title?.takeIf { it.isNotBlank() } ?: contentId,
+            title = cached?.title?.takeIf { it.isNotBlank() }
+                ?: omniMeta?.title?.takeIf { it.isNotBlank() }
+                ?: contentId,
             logo = cached?.logo,
-            poster = cached?.poster,
-            background = cached?.background,
+            poster = cached?.poster ?: omniMeta?.posterUrl,
+            background = cached?.background ?: omniMeta?.posterUrl,
             seasonNumber = season,
             episodeNumber = episode,
             episodeTitle = cached?.episodeTitle,
@@ -937,14 +941,16 @@ object WatchProgressRepository {
             durationMs = duration,
             lastUpdatedEpochMs = lastWatched,
             providerName = cached?.providerName,
-            providerAddonId = cached?.providerAddonId,
+            providerAddonId = cached?.providerAddonId ?: if (omniMeta != null) "omni" else null,
             lastStreamTitle = cached?.lastStreamTitle,
             lastStreamSubtitle = cached?.lastStreamSubtitle,
             pauseDescription = cached?.pauseDescription,
-            lastSourceUrl = cached?.lastSourceUrl,
+            lastSourceUrl = cached?.lastSourceUrl
+                ?: if (omniMeta != null) videoId.takeIf { it.startsWith("http", ignoreCase = true) } else null,
             isCompleted = isWatchProgressComplete(position, duration, false),
             progressKey = resolvedProgressKey(),
         )
+    }
 
     private fun ProgressDeltaEvent.toProgressSyncRecord(): ProgressSyncRecord =
         ProgressSyncRecord(

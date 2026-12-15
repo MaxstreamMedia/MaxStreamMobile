@@ -247,9 +247,19 @@ object HomeRepository {
         } else {
             emptyList()
         }
+        val fallbackSectionHeroItems = if (snapshot.heroEnabled && catalogHeroItems.isEmpty()) {
+            sections
+                .flatMap { it.items }
+                .distinctBy { item -> "${item.type}:${item.id}" }
+                .take(HOME_HERO_ITEM_LIMIT)
+        } else {
+            emptyList()
+        }
         lastPublishedCatalogHeroEmpty = snapshot.heroEnabled && catalogHeroItems.isEmpty()
         val heroItems = if (snapshot.heroEnabled) {
-            catalogHeroItems.ifEmpty { cachedCollectionHeroItems }
+            catalogHeroItems
+                .ifEmpty { fallbackSectionHeroItems }
+                .ifEmpty { cachedCollectionHeroItems }
         } else {
             emptyList()
         }
