@@ -67,8 +67,35 @@ internal object ExternalRepoParser {
         url: String,
         preFetchedBody: String? = null,
     ): ExternalRepoParseResult? = withContext(Dispatchers.IO) {
-        val body = preFetchedBody ?: fetchBody(url) ?: return@withContext null
+        val targetPlugin = url.substringAfter("#plugin=", "").trim().takeIf { it.isNotBlank() }
+        val baseRepoUrl = url.substringBefore("#")
+
+        if (preFetchedBody == null && baseRepoUrl.substringBefore("?").endsWith(".cs3", ignoreCase = true)) {
+            val pluginName = baseRepoUrl.substringAfterLast("/").substringBefore("?").removeSuffix(".cs3").ifBlank { "Plugin" }
+            return@withContext ExternalRepoParseResult(
+                name = pluginName,
+                description = null,
+                plugins = listOf(
+                    ExternalPluginEntry(
+                        name = pluginName,
+                        internalName = pluginName,
+                        url = baseRepoUrl,
+                        status = 1,
+                    )
+                ),
+            )
+        }
+
+        val body = preFetchedBody ?: fetchBody(baseRepoUrl) ?: return@withContext null
         val trimmed = body.trim()
+
+        fun filterTarget(list: List<ExternalPluginEntry>): List<ExternalPluginEntry> {
+            if (targetPlugin == null) return list
+            return list.filter {
+                it.internalName.equals(targetPlugin, ignoreCase = true) ||
+                    it.name.equals(targetPlugin, ignoreCase = true)
+            }
+        }
 
         if (trimmed.contains("\"pluginLists\"")) {
             try {
@@ -78,15 +105,16 @@ internal object ExternalRepoParser {
                     val allPlugins = coroutineScope {
                         manifest.pluginLists.map { listUrl ->
                             async {
-                                val resolvedUrl = resolveUrl(url, listUrl)
+                                val resolvedUrl = resolveUrl(baseRepoUrl, listUrl)
                                 fetchPluginList(resolvedUrl) ?: emptyList()
                             }
                         }.awaitAll().flatten()
                     }
+                    val filtered = filterTarget(allPlugins)
                     return@withContext ExternalRepoParseResult(
-                        name = manifest.name,
+                        name = if (targetPlugin != null) filtered.firstOrNull()?.name ?: manifest.name else manifest.name,
                         description = manifest.description,
-                        plugins = allPlugins,
+                        plugins = filtered,
                     )
                 }
             } catch (e: Exception) {
@@ -98,11 +126,12 @@ internal object ExternalRepoParser {
             try {
                 val plugins = json.decodeFromString<List<ExternalPluginEntry>>(trimmed)
                 if (plugins.isNotEmpty() && plugins.first().internalName.isNotBlank()) {
-                    Log.d(TAG, "Parsed as direct plugins list: ${plugins.size} plugins")
+                    val filtered = filterTarget(plugins)
+                    Log.d(TAG, "Parsed as direct plugins list: ${filtered.size} plugins")
                     return@withContext ExternalRepoParseResult(
-                        name = inferRepoName(url),
+                        name = if (targetPlugin != null) filtered.firstOrNull()?.name ?: inferRepoName(baseRepoUrl) else inferRepoName(baseRepoUrl),
                         description = null,
-                        plugins = plugins,
+                        plugins = filtered,
                     )
                 }
             } catch (e: Exception) {
