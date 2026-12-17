@@ -797,24 +797,7 @@ private fun AuthForm(
             onToggleAuthMode = onToggleAuthMode,
         )
 
-        Spacer(modifier = Modifier.height(metrics.dividerTop))
-
-        AuthDivider(scale = scale)
-
-        Spacer(modifier = Modifier.height(metrics.secondaryTop))
-
-        if (!isSignUp && deviceLinkEnabled) {
-            DeviceLinkAuthSection(
-                state = deviceLinkAuthState,
-                enabled = !isLoading,
-                height = metrics.secondaryHeight,
-                scale = scale,
-                onStart = onStartDeviceLink,
-                onCancel = onCancelDeviceLink,
-            )
-
-            Spacer(modifier = Modifier.height(14.dp * scale))
-        }
+        Spacer(modifier = Modifier.height(14.dp))
 
         Text(
             text = stringResource(Res.string.compose_auth_store_locally),
