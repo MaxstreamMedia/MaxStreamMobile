@@ -816,16 +816,6 @@ private fun AuthForm(
             Spacer(modifier = Modifier.height(14.dp * scale))
         }
 
-        AuthSecondaryButton(
-            text = stringResource(Res.string.compose_auth_continue_without_account),
-            enabled = !isLoading,
-            height = metrics.secondaryHeight,
-            scale = scale,
-            onClick = onContinueWithoutAccount,
-        )
-
-        Spacer(modifier = Modifier.height(14.dp))
-
         Text(
             text = stringResource(Res.string.compose_auth_store_locally),
             modifier = Modifier.fillMaxWidth(),
