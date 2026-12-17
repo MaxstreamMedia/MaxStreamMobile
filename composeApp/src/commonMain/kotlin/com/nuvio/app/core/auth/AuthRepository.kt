@@ -50,7 +50,7 @@ object AuthRepository {
 
         val savedAnonId = AuthStorage.loadAnonymousUserId()
         if (savedAnonId != null) {
-            AuthStorage.saveAnonymousUserId(null)
+            AuthStorage.clearAnonymousUserId()
         }
 
         sessionStatusJob = scope.launch {
