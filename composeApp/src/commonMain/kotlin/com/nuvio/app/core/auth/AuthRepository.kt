@@ -50,11 +50,7 @@ object AuthRepository {
 
         val savedAnonId = AuthStorage.loadAnonymousUserId()
         if (savedAnonId != null) {
-            _state.value = AuthState.Authenticated(
-                userId = savedAnonId,
-                email = null,
-                isAnonymous = true,
-            )
+            AuthStorage.saveAnonymousUserId(null)
         }
 
         sessionStatusJob = scope.launch {
@@ -67,6 +63,11 @@ object AuthRepository {
                     is SessionStatus.Authenticated -> {
                         val user = status.session.user
                         val userId = user?.id.orEmpty()
+                        if (user?.isAnonymous == true) {
+                            SupabaseProvider.client.auth.signOut()
+                            _state.value = AuthState.Unauthenticated
+                            return@collect
+                        }
                         if (!validateRemoteSession(userId)) return@collect
                         AuthStorage.saveFlag(KEY_HAD_ACCOUNT_SESSION, true)
                         AuthStorage.saveFlag(KEY_SIGNED_OUT_NOTICE, false)
@@ -116,16 +117,8 @@ object AuthRepository {
         }
     }
 
-    @OptIn(ExperimentalUuidApi::class)
     fun signInAnonymously() {
-        _error.value = null
-        val userId = Uuid.random().toString()
-        AuthStorage.saveAnonymousUserId(userId)
-        _state.value = AuthState.Authenticated(
-            userId = userId,
-            email = null,
-            isAnonymous = true,
-        )
+        _error.value = "An account is required to continue."
     }
 
     suspend fun signUpWithEmail(email: String, password: String): Result<Unit> = runCatching {

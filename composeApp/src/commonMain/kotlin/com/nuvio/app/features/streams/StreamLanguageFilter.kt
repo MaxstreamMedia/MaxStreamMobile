@@ -87,6 +87,31 @@ internal fun collectAvailableLanguageCounts(groups: List<AddonStreamGroup>): Map
     return counts
 }
 
+private val FAST_CACHED_REGEX = Regex("""(\[RD\+\]|\[AD\+\]|\[PM\+\]|\[TB\+\]|\[DL\+\]|⚡|\bcached\b|\binstant\b)""", RegexOption.IGNORE_CASE)
+private val SEEDER_COUNT_REGEX = Regex("""(?:👤|👥|seeders?:?)\s*(\d+)""", RegexOption.IGNORE_CASE)
+
+internal fun isFastLink(stream: StreamItem): Boolean {
+    val url = stream.url.orEmpty()
+    if (url.startsWith("http", ignoreCase = true) && !stream.needsLocalDebridResolve) {
+        return true
+    }
+    val text = listOfNotNull(stream.name, stream.title, stream.description).joinToString(" ")
+    if (FAST_CACHED_REGEX.containsMatchIn(text)) return true
+    val seeders = SEEDER_COUNT_REGEX.find(text)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+    return seeders >= 15
+}
+
+internal fun isVerifiedLink(stream: StreamItem): Boolean {
+    if (isFastLink(stream)) return true
+    val source = listOfNotNull(stream.addonName, stream.sourceName).joinToString(" ").lowercase()
+    return source.contains("torrentio") ||
+        source.contains("mediafusion") ||
+        source.contains("comet") ||
+        source.contains("knightcrawler") ||
+        source.contains("nuvio") ||
+        source.contains("maxstream")
+}
+
 internal fun applyLanguageSortAndFilter(
     groups: List<AddonStreamGroup>,
     selectedLanguage: StreamLanguageOption?,
@@ -105,18 +130,20 @@ internal fun applyLanguageSortAndFilter(
         if (selectedLanguage != null && filteredStreams.isEmpty() && !group.isLoading) {
             return@mapNotNull null
         }
-        val sortedStreams = if (primary != null || secondary != null) {
-            filteredStreams.sortedBy { stream ->
-                val langs = detectStreamLanguages(stream)
-                when {
-                    primary != null && primary in langs -> 0
-                    secondary != null && secondary in langs -> 1
-                    StreamLanguageOption.DUAL_AUDIO in langs -> 2
-                    else -> 3
-                }
+        val sortedStreams = filteredStreams.sortedBy { stream ->
+            val langs = detectStreamLanguages(stream)
+            val langRank = when {
+                primary != null && primary in langs -> 0
+                secondary != null && secondary in langs -> 1
+                StreamLanguageOption.DUAL_AUDIO in langs -> 2
+                else -> 3
             }
-        } else {
-            filteredStreams
+            val speedRank = when {
+                isFastLink(stream) -> 0
+                isVerifiedLink(stream) -> 1
+                else -> 2
+            }
+            langRank * 10 + speedRank
         }
         group.copy(streams = sortedStreams)
     }

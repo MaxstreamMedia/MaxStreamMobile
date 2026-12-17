@@ -73,7 +73,9 @@ internal fun StreamCard(
     val cardShape = RoundedCornerShape(12.dp)
     val badgeImages = stream.badges.filter { it.imageURL.isNotBlank() }
     val labelBadges = stream.badges.filter { it.isLabelBadge() }
-    val hasBadges = badgeImages.isNotEmpty() || labelBadges.isNotEmpty() ||
+    val isVerified = isVerifiedLink(stream)
+    val isFast = isFastLink(stream)
+    val hasBadges = isVerified || isFast || badgeImages.isNotEmpty() || labelBadges.isNotEmpty() ||
         (showFileSizeBadges && stream.behaviorHints.videoSize != null)
     Row(
         modifier = modifier
@@ -225,6 +227,20 @@ private fun StreamCardBadgeRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
+        if (isVerifiedLink(stream)) {
+            StreamLinkStatusPill(
+                text = "✓ Verified",
+                containerColor = Color(0xFF10B981).copy(alpha = 0.18f),
+                contentColor = Color(0xFF34D399),
+            )
+        }
+        if (isFastLink(stream)) {
+            StreamLinkStatusPill(
+                text = "⚡ Fast",
+                containerColor = Color(0xFFF59E0B).copy(alpha = 0.18f),
+                contentColor = Color(0xFFFBBF24),
+            )
+        }
         labelBadges.forEach { badge ->
             StreamLabelBadge(badge = badge)
         }
@@ -235,6 +251,26 @@ private fun StreamCardBadgeRow(
             StreamFileSizeBadge(stream = stream)
         }
     }
+}
+
+@Composable
+private fun StreamLinkStatusPill(
+    text: String,
+    containerColor: Color,
+    contentColor: Color,
+) {
+    Text(
+        text = text,
+        color = contentColor,
+        style = MaterialTheme.typography.labelSmall.copy(
+            fontSize = 10.sp,
+            fontWeight = FontWeight.SemiBold,
+        ),
+        modifier = Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(containerColor)
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+    )
 }
 
 @Composable
