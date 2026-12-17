@@ -237,20 +237,15 @@ actual object PluginRepository {
     }
 
     private fun buildCandidateRepoUrls(resolvedInput: String, normalizedManifestUrl: String): List<String> {
-        val trimmed = sanitizeScheme(resolvedInput.trim())
-        val pluginFragment = trimmed.substringAfter("#plugin=", "").trim()
-            .takeIf { it.isNotBlank() }
-            ?.let { "#plugin=$it" }
-            .orEmpty()
-        val clean = trimmed.substringBefore("#")
+        val clean = sanitizeScheme(resolvedInput.trim()).substringBefore("#")
         val path = clean.substringBefore("?").trimEnd('/')
         val query = clean.substringAfter("?", "")
         val lastSegment = path.substringAfterLast('/')
-        if (lastSegment.endsWith(".json", ignoreCase = true) || lastSegment.endsWith(".cs3", ignoreCase = true)) {
+        if (lastSegment.endsWith(".json", ignoreCase = true)) {
             return listOf(normalizedManifestUrl)
         }
-        val repoJson = if (query.isEmpty()) "$path/repo.json$pluginFragment" else "$path/repo.json?$query$pluginFragment"
-        return listOf(normalizedManifestUrl, repoJson, "$clean$pluginFragment").distinct()
+        val repoJson = if (query.isEmpty()) "$path/repo.json" else "$path/repo.json?$query"
+        return listOf(normalizedManifestUrl, repoJson, clean).distinct()
     }
 
     actual fun removeRepository(manifestUrl: String) {
@@ -465,9 +460,8 @@ actual object PluginRepository {
     ): Pair<PluginRepositoryItem, List<PluginScraper>> {
         val storageProfileId = currentProfileId
         return withContext(Dispatchers.Default) {
-            val fetchUrl = manifestUrl.substringBefore("#")
-            val payload = httpGetText(fetchUrl)
-            if (CloudstreamBridge.isSupported && (!payload.contains("\"scrapers\"") || manifestUrl.contains("#plugin="))) {
+            val payload = httpGetText(manifestUrl)
+            if (CloudstreamBridge.isSupported && !payload.contains("\"scrapers\"")) {
                 CloudstreamBridge.tryFetchRepository(manifestUrl, previousScrapers)?.let {
                     return@withContext it
                 }
@@ -763,7 +757,7 @@ actual object PluginRepository {
         val path = url.substringBefore("?").trimEnd('/')
         val query = url.substringAfter("?", "")
         val lastSegment = path.substringAfterLast('/')
-        val withSuffix = if (lastSegment.endsWith(".json", ignoreCase = true) || lastSegment.endsWith(".cs3", ignoreCase = true)) {
+        val withSuffix = if (lastSegment.endsWith(".json", ignoreCase = true)) {
             path
         } else {
             "$path/manifest.json"
@@ -776,12 +770,8 @@ actual object PluginRepository {
         require(trimmed.isNotEmpty()) { runBlocking { getString(Res.string.plugins_error_enter_repo_url) } }
 
         val normalizedScheme = sanitizeScheme(trimmed)
-        val pluginFragment = normalizedScheme.substringAfter("#plugin=", "").trim()
-            .takeIf { it.isNotBlank() }
-            ?.let { "#plugin=$it" }
-            .orEmpty()
         val withoutFragment = normalizedScheme.substringBefore("#")
-        return ensureManifestSuffix(withoutFragment) + pluginFragment
+        return ensureManifestSuffix(withoutFragment)
     }
 
     private fun resolveEffectiveProfileId(profileId: Int): Int =
