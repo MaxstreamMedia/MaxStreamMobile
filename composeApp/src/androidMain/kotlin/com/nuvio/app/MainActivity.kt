@@ -15,6 +15,8 @@ import com.nuvio.app.core.auth.AuthStorage
 import com.nuvio.app.core.network.ServerConfigurationStorage
 import com.nuvio.app.core.diagnostics.SentryInitializer
 import com.nuvio.app.core.deeplink.handleAppUrl
+import com.nuvio.app.core.network.SupabaseProvider
+import io.github.jan.supabase.auth.handleDeeplinks
 import com.nuvio.app.core.storage.PlatformLocalAccountDataCleaner
 import com.nuvio.app.core.sync.SyncClientIdentityStorage
 import com.nuvio.app.features.addons.AddonHttpClientProvider
@@ -204,6 +206,11 @@ open class MainActivity : AppCompatActivity() {
     private fun handleIncomingAppIntent(intent: Intent?) {
         val appUrl = (intent?.dataString ?: intent?.getStringExtra(LinkActivity.EXTRA_LINK))?.trim().orEmpty()
         if (appUrl.isBlank()) return
+        if (appUrl.startsWith("maxstream://auth-callback", ignoreCase = true)) {
+            val callbackIntent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(appUrl))
+            runCatching { SupabaseProvider.client.handleDeeplinks(callbackIntent) }
+            return
+        }
         handleAppUrl(appUrl)
     }
 }

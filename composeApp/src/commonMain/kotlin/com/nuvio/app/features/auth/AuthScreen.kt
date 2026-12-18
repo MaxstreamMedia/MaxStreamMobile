@@ -797,6 +797,25 @@ private fun AuthForm(
             onToggleAuthMode = onToggleAuthMode,
         )
 
+        Spacer(modifier = Modifier.height(metrics.dividerTop))
+
+        AuthDivider(scale = scale)
+
+        Spacer(modifier = Modifier.height(metrics.secondaryTop))
+
+        val googleScope = rememberCoroutineScope()
+        AuthSecondaryButton(
+            text = "Continue with Google",
+            enabled = !isLoading,
+            height = metrics.secondaryHeight,
+            scale = scale,
+            onClick = {
+                googleScope.launch {
+                    AuthRepository.signInWithGoogle()
+                }
+            },
+        )
+
         Spacer(modifier = Modifier.height(14.dp))
 
         Text(

@@ -110,7 +110,10 @@ object SupabaseProvider {
                     contentConverter = KotlinxWebsocketSerializationConverter(supabaseJson)
                 }
             }
-            install(Auth)
+            install(Auth) {
+                scheme = "maxstream"
+                host = "auth-callback"
+            }
             install(Postgrest)
             install(Functions)
             install(Storage)
