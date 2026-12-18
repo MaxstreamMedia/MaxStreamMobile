@@ -16,6 +16,7 @@ import com.nuvio.app.features.collection.catalogRouteKey
 import com.nuvio.app.features.collection.findCollectionCatalog
 import com.nuvio.app.features.servers.ServerCatalog
 import com.nuvio.app.features.trakt.TraktPublicListSourceResolver
+import com.nuvio.app.features.watched.WatchedRepository
 import com.nuvio.app.features.watchprogress.CurrentDateProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -46,6 +47,7 @@ object HomeRepository {
     private var collectionHeroRequestKey: String? = null
     private var lastPublishedCatalogHeroEmpty: Boolean = true
     private var lastErrorMessage: String? = null
+    private var sessionHeroSeed: Long = Random.nextLong()
 
     fun refresh(
         addons: List<ManagedAddon>,
@@ -189,6 +191,7 @@ object HomeRepository {
         collectionHeroRequestKey = null
         lastPublishedCatalogHeroEmpty = true
         lastErrorMessage = null
+        sessionHeroSeed = Random.nextLong()
         _uiState.value = HomeUiState()
     }
 
@@ -235,15 +238,29 @@ object HomeRepository {
         }
 
         val catalogHeroItems = if (snapshot.heroEnabled) {
-            val heroRandom = Random((requestKey?.hashCode() ?: 0).absoluteValue + 1)
-            currentDefinitions
+            val heroRandom = Random(sessionHeroSeed xor (requestKey?.hashCode()?.toLong() ?: 0L))
+            val currentYear = CurrentDateProvider.todayIsoDate().take(4).toIntOrNull() ?: 2026
+            val watchedKeys = WatchedRepository.uiState.value.watchedKeys +
+                WatchedRepository.fullyWatchedSeriesKeys.value
+            val taggedCandidates = currentDefinitions
                 .filter { definition -> preferences[definition.key]?.heroSourceEnabled != false }
-                .mapNotNull { definition -> cachedSections[definition.cacheKey] }
-                .map { section -> section.withPosterOverlay().withReleaseFilter() }
-                .flatMap { section -> section.items }
-                .distinctBy { item -> "${item.type}:${item.id}" }
-                .shuffled(heroRandom)
-                .take(HOME_HERO_ITEM_LIMIT)
+                .mapNotNull { definition ->
+                    cachedSections[definition.cacheKey]
+                        ?.withPosterOverlay()
+                        ?.withReleaseFilter()
+                        ?.let { section -> definition to section }
+                }
+                .flatMap { (definition, section) ->
+                    section.items.map { item -> HeroCandidate(item = item, definition = definition) }
+                }
+                .distinctBy { it.item.stableKey() }
+            selectRandomizedMixedHeroItems(
+                candidates = taggedCandidates,
+                watchedKeys = watchedKeys,
+                currentYear = currentYear,
+                limit = HOME_HERO_ITEM_LIMIT,
+                random = heroRandom,
+            )
         } else {
             emptyList()
         }

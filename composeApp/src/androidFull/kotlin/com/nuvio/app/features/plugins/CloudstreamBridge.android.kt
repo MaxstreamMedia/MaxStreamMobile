@@ -93,6 +93,8 @@ internal object CloudstreamBridge {
         mediaType: String,
         season: Int?,
         episode: Int?,
+        fallbackTitle: String? = null,
+        fallbackYear: Int? = null,
     ): List<PluginRuntimeResult> {
         if (!ExternalExtensionLoader.hasExtensionFile(scraper.id) &&
             scraper.code.startsWith(CLOUDSTREAM_CODE_PREFIX)
@@ -108,6 +110,8 @@ internal object CloudstreamBridge {
             mediaType = mediaType,
             season = season,
             episode = episode,
+            fallbackTitle = fallbackTitle,
+            fallbackYear = fallbackYear,
         )
     }
 

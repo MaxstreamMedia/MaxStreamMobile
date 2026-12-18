@@ -228,6 +228,9 @@ object StreamsRepository {
         }
 
         // Initialise loading placeholders
+        val currentMeta = MetaDetailsRepository.uiState.value.meta
+        val fallbackTitle = currentMeta?.name?.takeIf { it.isNotBlank() }
+        val fallbackYear = currentMeta?.releaseInfo?.let { Regex("(19|20)\\d{2}").find(it)?.value?.toIntOrNull() }
         val searchTargets = StreamSearchTargets(
             type = type,
             videoId = videoId,
@@ -237,6 +240,8 @@ object StreamsRepository {
             serverSources = serverSources,
             pluginProviderGroups = pluginProviderGroups,
             usenetSource = usenetSource,
+            fallbackTitle = fallbackTitle,
+            fallbackYear = fallbackYear,
         )
         // Built-in Usenet is listed where it was placed among the addons, and counts as one for auto-play.
         val installedAddonOrder = BuiltInUsenetOrder.sourceOrder(

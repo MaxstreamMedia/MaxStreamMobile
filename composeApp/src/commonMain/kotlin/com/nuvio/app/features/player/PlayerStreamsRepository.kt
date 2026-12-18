@@ -298,6 +298,9 @@ object PlayerStreamsRepository {
             return
         }
 
+        val currentMeta = MetaDetailsRepository.uiState.value.meta
+        val fallbackTitle = currentMeta?.name?.takeIf { it.isNotBlank() }
+        val fallbackYear = currentMeta?.releaseInfo?.let { Regex("(19|20)\\d{2}").find(it)?.value?.toIntOrNull() }
         val searchTargets = StreamSearchTargets(
             type = type,
             videoId = videoId,
@@ -307,6 +310,8 @@ object PlayerStreamsRepository {
             serverSources = serverSources,
             pluginProviderGroups = pluginProviderGroups,
             usenetSource = usenetSource,
+            fallbackTitle = fallbackTitle,
+            fallbackYear = fallbackYear,
         )
         val installedAddonOrder = BuiltInUsenetOrder.sourceOrder(
             addonNames = streamAddons.map { it.addonName },

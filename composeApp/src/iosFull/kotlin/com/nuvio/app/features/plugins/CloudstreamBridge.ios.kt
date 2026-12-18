@@ -14,6 +14,8 @@ internal object CloudstreamBridge {
         mediaType: String,
         season: Int?,
         episode: Int?,
+        fallbackTitle: String? = null,
+        fallbackYear: Int? = null,
     ): List<PluginRuntimeResult> = emptyList()
 
     fun clearAllExtensions() = Unit

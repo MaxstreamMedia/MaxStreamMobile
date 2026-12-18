@@ -41,5 +41,7 @@ expect object PluginRepository {
         mediaType: String,
         season: Int?,
         episode: Int?,
+        fallbackTitle: String? = null,
+        fallbackYear: Int? = null,
     ): Result<List<PluginRuntimeResult>>
 }

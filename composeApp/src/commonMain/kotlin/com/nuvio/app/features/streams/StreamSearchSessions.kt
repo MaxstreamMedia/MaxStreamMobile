@@ -52,6 +52,8 @@ internal class StreamSearchTargets(
     val usenetSource: UsenetStreamSource? = null,
     /** The debrid account streams are checked with, as the checked streams are kept with the search. */
     val debridConfiguration: String = LocalDebridAvailabilityService.cacheCheckConfiguration(),
+    val fallbackTitle: String? = null,
+    val fallbackYear: Int? = null,
 ) {
     val totalTasks: Int
         get() = streamAddons.size + serverSources.size + pluginProviderGroups.sumOf { it.scrapers.size } +
@@ -290,6 +292,8 @@ private fun CoroutineScope.launchStreamSearchTasks(
                     mediaType = targets.type,
                     season = targets.season,
                     episode = targets.episode,
+                    fallbackTitle = targets.fallbackTitle,
+                    fallbackYear = targets.fallbackYear,
                 ).fold(
                     onSuccess = { results ->
                         StreamLoadCompletion.PluginScraper(

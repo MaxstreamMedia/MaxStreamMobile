@@ -396,6 +396,8 @@ actual object PluginRepository {
         mediaType: String,
         season: Int?,
         episode: Int?,
+        fallbackTitle: String?,
+        fallbackYear: Int?,
     ): Result<List<PluginRuntimeResult>> = executeScraperInternal(
         scraper = scraper,
         tmdbId = tmdbId,
@@ -403,6 +405,8 @@ actual object PluginRepository {
         season = season,
         episode = episode,
         respectSearchPause = true,
+        fallbackTitle = fallbackTitle,
+        fallbackYear = fallbackYear,
     )
 
     private suspend fun executeScraperInternal(
@@ -412,6 +416,8 @@ actual object PluginRepository {
         season: Int?,
         episode: Int?,
         respectSearchPause: Boolean,
+        fallbackTitle: String? = null,
+        fallbackYear: Int? = null,
     ): Result<List<PluginRuntimeResult>> {
         val resolvedTmdbId = resolvePluginTmdbId(
             tmdbId = tmdbId,
@@ -426,6 +432,8 @@ actual object PluginRepository {
                     mediaType = mediaType,
                     season = season,
                     episode = episode,
+                    fallbackTitle = fallbackTitle,
+                    fallbackYear = fallbackYear,
                 )
             } else {
                 PluginRuntime.executePlugin(

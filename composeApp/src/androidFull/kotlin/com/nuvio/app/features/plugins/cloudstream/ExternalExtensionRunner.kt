@@ -45,6 +45,8 @@ internal object ExternalExtensionRunner {
         mediaType: String,
         season: Int?,
         episode: Int?,
+        fallbackTitle: String? = null,
+        fallbackYear: Int? = null,
     ): List<PluginRuntimeResult> = withContext(Dispatchers.IO) {
         ExternalExtensionLoader.ensureExtractorsLoaded(listOf(scraperId))
 
@@ -58,7 +60,7 @@ internal object ExternalExtensionRunner {
             if (api is TmdbProvider) {
                 executeTmdbProvider(api, tmdbId, mediaType, season, episode)
             } else {
-                executeSearchBased(api, tmdbId, mediaType, season, episode)
+                executeSearchBased(api, tmdbId, mediaType, season, episode, fallbackTitle, fallbackYear)
             }
         } catch (e: Exception) {
             Log.e(TAG, "Extension ${api.name} failed: ${e.javaClass.simpleName}: ${e.message}", e)
@@ -150,14 +152,18 @@ internal object ExternalExtensionRunner {
         mediaType: String,
         season: Int?,
         episode: Int?,
+        fallbackTitle: String? = null,
+        fallbackYear: Int? = null,
     ): List<PluginRuntimeResult> {
-        val enrichment = TmdbMetadataService.fetchEnrichmentForPlugin(tmdbId, mediaType) ?: return emptyList()
-        val title = enrichment.localizedTitle ?: return emptyList()
-        val year = enrichment.releaseInfo?.take(4)?.toIntOrNull()
+        val enrichment = TmdbMetadataService.fetchEnrichmentForPlugin(tmdbId, mediaType)
+        val title = enrichment?.localizedTitle?.takeIf { it.isNotBlank() }
+            ?: fallbackTitle?.takeIf { it.isNotBlank() }
+            ?: return emptyList()
+        val year = enrichment?.releaseInfo?.take(4)?.toIntOrNull() ?: fallbackYear
 
         val candidateTitles = buildList {
             add(title)
-            enrichment.originalTitle
+            enrichment?.originalTitle
                 ?.takeIf { it.isNotBlank() && !it.equals(title, ignoreCase = true) && isLatinScript(it) }
                 ?.let(::add)
         }
