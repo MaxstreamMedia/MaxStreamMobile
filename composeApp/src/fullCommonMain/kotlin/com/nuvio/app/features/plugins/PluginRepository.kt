@@ -2,6 +2,7 @@ package com.nuvio.app.features.plugins
 
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.network.SupabaseProvider
+import com.nuvio.app.features.omni.OmniSourceOverridesRepository
 import com.nuvio.app.features.addons.httpGetText
 import com.nuvio.app.features.addons.httpRequestRaw
 import com.nuvio.app.features.profiles.NuvioProfile
@@ -135,6 +136,7 @@ actual object PluginRepository {
     actual suspend fun pullFromServer(profileId: Int) {
         val effectiveProfileId = resolveEffectiveProfileId(profileId)
         ensureStateLoadedForProfile(effectiveProfileId)
+        runCatching { OmniSourceOverridesRepository.refresh(force = true) }
         runCatching {
             val rows = SupabaseProvider.client.postgrest
                 .from("plugins")
@@ -368,7 +370,13 @@ actual object PluginRepository {
         initialize()
         if (!_uiState.value.pluginsEnabled) return emptyList()
         return _uiState.value.scrapers.filter { scraper ->
-            scraper.enabled && scraper.supportsType(type)
+            scraper.enabled &&
+                scraper.supportsType(type) &&
+                OmniSourceOverridesRepository.isAllowed(
+                    scraperId = scraper.id,
+                    name = scraper.name,
+                    repoUrl = scraper.repositoryUrl,
+                )
         }
     }
 

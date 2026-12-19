@@ -40,9 +40,6 @@ internal object AppUpdaterRepository {
     suspend fun getLatestChannelUpdate(channel: UpdateChannel): Result<AppUpdate> = runCatching {
         val primaryUpdate = fetchChannelUpdate(channel)
         if (primaryUpdate != null) return@runCatching primaryUpdate
-        if (channel == UpdateChannel.STABLE) {
-            fetchChannelUpdate(UpdateChannel.BETA)?.let { return@runCatching it }
-        }
         throw NoChannelReleaseException()
     }
 

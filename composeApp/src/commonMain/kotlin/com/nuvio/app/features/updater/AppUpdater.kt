@@ -6,6 +6,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import com.nuvio.app.core.build.AppFeaturePolicy
 import com.nuvio.app.core.build.AppVersionConfig
 import com.nuvio.app.core.i18n.localizedByteUnit
+import com.nuvio.app.core.billing.EntitlementRepository
 import com.nuvio.app.core.ui.NuvioToastController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -95,7 +96,8 @@ class AppUpdaterController internal constructor(
 
         if (_uiState.value.isDownloading) return
         updateCheckJob?.cancel()
-        val channel = preferences.channel.value
+        val isAdmin = EntitlementRepository.entitlement.value.isAdmin
+        val channel = if (isAdmin) preferences.channel.value else UpdateChannel.STABLE
         updateCheckJob = scope.launch {
             _uiState.update { state ->
                 state.copy(
