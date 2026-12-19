@@ -56,6 +56,7 @@ import com.nuvio.app.features.details.seriesPrimaryAction
 import com.nuvio.app.features.home.components.HomeCatalogRowSection
 import com.nuvio.app.features.home.components.HomeContinueWatchingSection
 import com.nuvio.app.features.home.components.HomeEmptyStateCard
+import com.nuvio.app.features.home.components.HomePlanActivationSection
 import com.nuvio.app.features.home.components.HomeHeroReservedSpace
 import com.nuvio.app.features.home.components.HomeHeroSection
 import com.nuvio.app.features.home.components.HomeSkeletonHero
@@ -1140,10 +1141,13 @@ fun HomeScreen(
                             }
 
                             else -> {
-                                HomeEmptyStateCard(
+                                HomePlanActivationSection(
                                     modifier = Modifier.padding(horizontal = 16.dp),
-                                    title = stringResource(Res.string.home_empty_no_sources_title),
-                                    message = stringResource(Res.string.home_empty_no_sources_message),
+                                    onRefreshSync = {
+                                        NetworkStatusRepository.requestRefresh(force = true)
+                                        AddonRepository.refreshAll()
+                                        HomeRepository.refresh(AddonRepository.uiState.value.addons.enabledAddons(), force = true)
+                                    },
                                 )
                             }
                         }
@@ -1164,26 +1168,24 @@ fun HomeScreen(
                                     HomeRepository.refresh(AddonRepository.uiState.value.addons.enabledAddons(), force = true)
                                 },
                             )
+                        } else if (!loadFailed) {
+                            HomePlanActivationSection(
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                                onRefreshSync = {
+                                    NetworkStatusRepository.requestRefresh(force = true)
+                                    HomeRepository.refresh(AddonRepository.uiState.value.addons.enabledAddons(), force = true)
+                                },
+                            )
                         } else {
                             HomeEmptyStateCard(
                                 modifier = Modifier.padding(horizontal = 16.dp),
-                                title = stringResource(
-                                    if (loadFailed) {
-                                        Res.string.home_load_failed_title
-                                    } else {
-                                        Res.string.home_empty_no_rows_title
-                                    },
-                                ),
+                                title = stringResource(Res.string.home_load_failed_title),
                                 message = homeUiState.errorMessage
                                     ?: stringResource(Res.string.home_empty_no_rows_message),
-                                actionLabel = if (loadFailed) stringResource(Res.string.action_retry) else null,
-                                onActionClick = if (loadFailed) {
-                                    {
-                                        NetworkStatusRepository.requestRefresh(force = true)
-                                        HomeRepository.refresh(AddonRepository.uiState.value.addons.enabledAddons(), force = true)
-                                    }
-                                } else {
-                                    null
+                                actionLabel = stringResource(Res.string.action_retry),
+                                onActionClick = {
+                                    NetworkStatusRepository.requestRefresh(force = true)
+                                    HomeRepository.refresh(AddonRepository.uiState.value.addons.enabledAddons(), force = true)
                                 },
                             )
                         }

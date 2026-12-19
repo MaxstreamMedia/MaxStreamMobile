@@ -23,7 +23,10 @@ import com.nuvio.app.features.catalog.supportsPagination
 import com.nuvio.app.features.home.HomeCatalogSettingsRepository
 import com.nuvio.app.features.home.HomeCatalogSection
 import com.nuvio.app.features.home.MetaPreview
+import com.nuvio.app.features.home.PosterShape
 import com.nuvio.app.features.home.filterReleasedItems
+import com.nuvio.app.features.omni.OmniBridge
+import com.nuvio.app.features.omni.OmniSourceOverridesRepository
 import com.nuvio.app.core.poster.withCustomPosterUrls
 import com.nuvio.app.features.watchprogress.CurrentDateProvider
 import kotlinx.coroutines.CancellationException
@@ -37,6 +40,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withTimeoutOrNull
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.getString
 
@@ -91,7 +97,8 @@ object SearchRepository {
         val addonManifestErrorMessage = enabledAddons.firstEnabledManifestError()
         val activeAddons = enabledAddons.filter { it.manifest != null }
         val serverSearches = ServerCatalog.searchTargets()
-        if (activeAddons.isEmpty() && serverSearches.isEmpty()) {
+        val hasOmniProviders = OmniBridge.isSupported && normalizedQuery.length >= 2
+        if (activeAddons.isEmpty() && serverSearches.isEmpty() && !hasOmniProviders) {
             activeJob?.cancel()
             lastRequestKey = null
             _uiState.value = SearchUiState(
@@ -110,7 +117,7 @@ object SearchRepository {
             addons = activeAddons,
             query = normalizedQuery,
         )
-        if (requests.isEmpty() && serverSearches.isEmpty()) {
+        if (requests.isEmpty() && serverSearches.isEmpty() && !hasOmniProviders) {
             activeJob?.cancel()
             lastRequestKey = null
             _uiState.value = SearchUiState(
@@ -137,6 +144,58 @@ object SearchRepository {
                 append(ref.connection.selectedLibraries(ref.kind).joinToString(",") { it.id })
             }
         }
+        val omniProviders = if (hasOmniProviders) {
+            runCatching {
+                OmniSourceOverridesRepository.refresh()
+                OmniSourceOverridesRepository.filterProviders(OmniBridge.listProviders())
+            }.getOrDefault(emptyList())
+        } else {
+            emptyList()
+        }
+        val omniSemaphore = Semaphore(4)
+        val omniLoaders: List<suspend () -> HomeCatalogSection> = omniProviders.mapIndexed { idx, provider ->
+            val override = OmniSourceOverridesRepository.findOverride(provider.scraperId, provider.name)
+            val label = override?.displayAlias?.takeIf { it.isNotBlank() } ?: "Server ${idx + 1}"
+            suspend {
+                omniSemaphore.withPermit {
+                    val items = withTimeoutOrNull(8_000L) {
+                        OmniBridge.search(provider.scraperId, normalizedQuery).getOrNull()
+                    }.orEmpty()
+                    require(items.isNotEmpty()) { "No Omni matches for $label" }
+                    HomeCatalogSection(
+                        key = "omni:${provider.scraperId}",
+                        title = label,
+                        subtitle = "Omni Server",
+                        addonName = label,
+                        target = CatalogTarget.Addon(
+                            manifestUrl = "omni://${provider.scraperId}",
+                            contentType = "movie",
+                            catalogId = "omni_search",
+                            supportsPagination = false,
+                        ),
+                        items = items.map { item ->
+                            val mediaType = if (item.type.equals("series", ignoreCase = true) ||
+                                item.type.equals("tv", ignoreCase = true)
+                            ) {
+                                "series"
+                            } else {
+                                "movie"
+                            }
+                            MetaPreview(
+                                id = "omni::${provider.scraperId}::${item.url}",
+                                type = mediaType,
+                                name = item.title,
+                                poster = item.posterUrl,
+                                posterShape = PosterShape.Poster,
+                                releaseInfo = item.year?.toString(),
+                            )
+                        },
+                        availableItemCount = items.size,
+                        hasMore = false,
+                    )
+                }
+            }
+        }
         val loaders: List<suspend () -> HomeCatalogSection> =
             requests.map { request -> suspend { request.toSection(forceRefresh = forceRefresh) } } +
                 serverSearches.map { ref ->
@@ -147,7 +206,8 @@ object SearchRepository {
                             }
                         }
                     }
-                }
+                } +
+                omniLoaders
         if (canReuseRequestState(forceRefresh, requestKey, lastRequestKey)) return
         lastRequestKey = requestKey
 
