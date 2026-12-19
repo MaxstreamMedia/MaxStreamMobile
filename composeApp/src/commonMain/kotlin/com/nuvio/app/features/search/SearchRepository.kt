@@ -144,58 +144,6 @@ object SearchRepository {
                 append(ref.connection.selectedLibraries(ref.kind).joinToString(",") { it.id })
             }
         }
-        val omniProviders = if (hasOmniProviders) {
-            runCatching {
-                OmniSourceOverridesRepository.refresh()
-                OmniSourceOverridesRepository.filterProviders(OmniBridge.listProviders())
-            }.getOrDefault(emptyList())
-        } else {
-            emptyList()
-        }
-        val omniSemaphore = Semaphore(4)
-        val omniLoaders: List<suspend () -> HomeCatalogSection> = omniProviders.mapIndexed { idx, provider ->
-            val override = OmniSourceOverridesRepository.findOverride(provider.scraperId, provider.name)
-            val label = override?.displayAlias?.takeIf { it.isNotBlank() } ?: "Server ${idx + 1}"
-            suspend {
-                omniSemaphore.withPermit {
-                    val items = withTimeoutOrNull(8_000L) {
-                        OmniBridge.search(provider.scraperId, normalizedQuery).getOrNull()
-                    }.orEmpty()
-                    require(items.isNotEmpty()) { "No Omni matches for $label" }
-                    HomeCatalogSection(
-                        key = "omni:${provider.scraperId}",
-                        title = label,
-                        subtitle = "Omni Server",
-                        addonName = label,
-                        target = CatalogTarget.Addon(
-                            manifestUrl = "omni://${provider.scraperId}",
-                            contentType = "movie",
-                            catalogId = "omni_search",
-                            supportsPagination = false,
-                        ),
-                        items = items.map { item ->
-                            val mediaType = if (item.type.equals("series", ignoreCase = true) ||
-                                item.type.equals("tv", ignoreCase = true)
-                            ) {
-                                "series"
-                            } else {
-                                "movie"
-                            }
-                            MetaPreview(
-                                id = "omni::${provider.scraperId}::${item.url}",
-                                type = mediaType,
-                                name = item.title,
-                                poster = item.posterUrl,
-                                posterShape = PosterShape.Poster,
-                                releaseInfo = item.year?.toString(),
-                            )
-                        },
-                        availableItemCount = items.size,
-                        hasMore = false,
-                    )
-                }
-            }
-        }
         val loaders: List<suspend () -> HomeCatalogSection> =
             requests.map { request -> suspend { request.toSection(forceRefresh = forceRefresh) } } +
                 serverSearches.map { ref ->
@@ -206,8 +154,7 @@ object SearchRepository {
                             }
                         }
                     }
-                } +
-                omniLoaders
+                }
         if (canReuseRequestState(forceRefresh, requestKey, lastRequestKey)) return
         lastRequestKey = requestKey
 
@@ -215,8 +162,61 @@ object SearchRepository {
         _uiState.value = SearchUiState(isLoading = true)
 
         activeJob = scope.launch {
+            val omniProviders = if (hasOmniProviders) {
+                runCatching {
+                    OmniSourceOverridesRepository.refresh()
+                    OmniSourceOverridesRepository.filterProviders(OmniBridge.listProviders())
+                }.getOrDefault(emptyList())
+            } else {
+                emptyList()
+            }
+            val omniSemaphore = Semaphore(4)
+            val omniLoaders: List<suspend () -> HomeCatalogSection> = omniProviders.mapIndexed { idx, provider ->
+                val override = OmniSourceOverridesRepository.findOverride(provider.scraperId, provider.name)
+                val label = override?.displayAlias?.takeIf { it.isNotBlank() } ?: "Server ${idx + 1}"
+                suspend {
+                    omniSemaphore.withPermit {
+                        val items = withTimeoutOrNull(8_000L) {
+                            OmniBridge.search(provider.scraperId, normalizedQuery).getOrNull()
+                        }.orEmpty()
+                        require(items.isNotEmpty()) { "No Omni matches for $label" }
+                        HomeCatalogSection(
+                            key = "omni:${provider.scraperId}",
+                            title = label,
+                            subtitle = "Omni Server",
+                            addonName = label,
+                            target = CatalogTarget.Addon(
+                                manifestUrl = "omni://${provider.scraperId}",
+                                contentType = "movie",
+                                catalogId = "omni_search",
+                                supportsPagination = false,
+                            ),
+                            items = items.map { item ->
+                                val mediaType = if (item.type.equals("series", ignoreCase = true) ||
+                                    item.type.equals("tv", ignoreCase = true)
+                                ) {
+                                    "series"
+                                } else {
+                                    "movie"
+                                }
+                                MetaPreview(
+                                    id = "omni::${provider.scraperId}::${item.url}",
+                                    type = mediaType,
+                                    name = item.title,
+                                    poster = item.posterUrl,
+                                    posterShape = PosterShape.Poster,
+                                    releaseInfo = item.year?.toString(),
+                                )
+                            },
+                            availableItemCount = items.size,
+                            hasMore = false,
+                        )
+                    }
+                }
+            }
+            val allLoaders = loaders + omniLoaders
             val resultChannel = Channel<IndexedSearchResult>(Channel.UNLIMITED)
-            val jobs = loaders.mapIndexed { index, load ->
+            val jobs = allLoaders.mapIndexed { index, load ->
                 launch {
                     runCatching { load() }
                         .fold(
@@ -244,7 +244,7 @@ object SearchRepository {
                 jobs.joinAll()
                 resultChannel.close()
             }
-            val results = arrayOfNulls<IndexedSearchResult>(loaders.size)
+            val results = arrayOfNulls<IndexedSearchResult>(allLoaders.size)
 
             try {
                 for (result in resultChannel) {
