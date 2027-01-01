@@ -700,6 +700,7 @@ private fun EpisodeHeroBlock(
 internal fun StreamList(
     uiState: StreamsUiState,
     selectedLanguageFilter: StreamLanguageOption? = null,
+    allowFourK: Boolean = false,
     debridEnabled: Boolean,
     appendInstantServiceToDefaultName: Boolean,
     onStreamSelected: (stream: StreamItem, resumePositionMs: Long?, resumeProgressFraction: Float?) -> Unit,
@@ -712,53 +713,89 @@ internal fun StreamList(
         PlayerSettingsRepository.ensureLoaded()
         PlayerSettingsRepository.uiState
     }.collectAsStateWithLifecycle()
-    val filteredGroups = remember(
-        uiState.filteredGroups,
-        selectedLanguageFilter,
-        playerSettings.preferredAudioLanguage,
-        playerSettings.secondaryPreferredAudioLanguage,
-    ) {
-        applyLanguageSortAndFilter(
-            groups = uiState.filteredGroups,
-            selectedLanguage = selectedLanguageFilter,
-            preferredAudioCode = playerSettings.preferredAudioLanguage,
-            secondaryAudioCode = playerSettings.secondaryPreferredAudioLanguage,
-        )
-    }
-    val hasGroups = filteredGroups.isNotEmpty()
-    val hasAnyStreams = filteredGroups.any { it.streams.isNotEmpty() }
-    val anyLoading = filteredGroups.any { it.isLoading }
-    val torrentNotSupportedText = stringResource(Res.string.streams_torrent_not_supported)
-    val fetchingText = stringResource(Res.string.streams_fetching)
-    val findingStreamsText = stringResource(Res.string.streams_finding_streams)
-    val checkingMoreAddonsText = stringResource(Res.string.streams_checking_more_addons)
-    val formatStreamSize = rememberStreamSizeLabelFormat()
-    val sharedStream = LocalSharedStream.current
-    val streamBadgeSettings by remember {
-        StreamBadgeSettingsRepository.ensureLoaded()
-        StreamBadgeSettingsRepository.uiState
-    }.collectAsStateWithLifecycle()
-
+    var showAllLinks by remember(uiState.selectedFilter, selectedLanguageFilter) { mutableStateOf(false) }
     val listState = rememberLazyListState()
-    // As on TV, picking another addon filter starts at the top of its results. Only a change of
-    // filter does it, so the position kept when coming back from the player stays.
     var shownFilter by remember { mutableStateOf(uiState.selectedFilter) }
     LaunchedEffect(uiState.selectedFilter) {
         if (uiState.selectedFilter == shownFilter) return@LaunchedEffect
         shownFilter = uiState.selectedFilter
         listState.scrollToItem(0)
     }
+    val formatStreamSize = rememberStreamSizeLabelFormat()
+    val sharedStream = LocalSharedStream.current
+    val streamBadgeSettings by remember {
+        StreamBadgeSettingsRepository.ensureLoaded()
+        StreamBadgeSettingsRepository.uiState
+    }.collectAsStateWithLifecycle()
+    val torrentNotSupportedText = stringResource(Res.string.streams_torrent_not_supported)
+    val fetchingText = stringResource(Res.string.streams_fetching)
+    val findingStreamsText = stringResource(Res.string.streams_finding_streams)
+    val checkingMoreAddonsText = stringResource(Res.string.streams_checking_more_addons)
+
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val curation = remember(
+            uiState.filteredGroups,
+            selectedLanguageFilter,
+            playerSettings.preferredAudioLanguage,
+            playerSettings.secondaryPreferredAudioLanguage,
+            allowFourK,
+            showAllLinks,
+        ) {
+            curateStreamGroups(
+                groups = uiState.filteredGroups,
+                selectedLanguage = selectedLanguageFilter,
+                preferredAudioCode = playerSettings.preferredAudioLanguage,
+                secondaryAudioCode = playerSettings.secondaryPreferredAudioLanguage,
+                allowFourK = allowFourK,
+                expanded = showAllLinks,
+            )
+        }
+        val filteredGroups = curation.groups
+        val hasGroups = filteredGroups.isNotEmpty()
+        val hasAnyStreams = filteredGroups.any { it.streams.isNotEmpty() }
+        val anyLoading = filteredGroups.any { it.isLoading }
 
     CompositionLocalProvider(LocalStreamSizeLabelFormat provides formatStreamSize) {
     LazyColumn(
         state = listState,
-        modifier = modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth(),
         contentPadding = PaddingValues(
             horizontal = 12.dp,
             vertical = 12.dp,
         ),
         verticalArrangement = Arrangement.spacedBy(0.dp),
     ) {
+        if (curation.onlyFourKFallback) {
+            item(key = "only_4k_mobile_banner") {
+                androidx.compose.material3.Surface(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f),
+                ) {
+                    Text(
+                        text = ONLY_FOUR_K_MOBILE_MESSAGE,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
+                }
+            }
+        } else if (allowFourK && curation.hasFourKVisible) {
+            item(key = "four_k_disclaimer_banner") {
+                androidx.compose.material3.Surface(
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.22f),
+                ) {
+                    Text(
+                        text = FOUR_K_DISCLAIMER_MESSAGE,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
+                }
+            }
+        }
         sharedStream?.let { shared ->
             item(key = "shared_stream") {
                 Column {
@@ -813,6 +850,23 @@ internal fun StreamList(
                         resumeProgressFraction = resumeProgressFraction,
                     )
                 }
+                if (curation.hiddenCount > 0 || (showAllLinks && curation.totalAvailableCount > DEFAULT_MAX_TOTAL_CURATED_LINKS)) {
+                    item(key = "toggle_all_links") {
+                        androidx.compose.material3.TextButton(
+                            onClick = { showAllLinks = !showAllLinks },
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        ) {
+                            Text(
+                                text = if (showAllLinks) {
+                                    "Show fewer links"
+                                } else {
+                                    "Show all links (${curation.totalAvailableCount})"
+                                },
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+                }
                 if (anyLoading) {
                     item {
                         FooterLoadingBlock(checkingMoreAddonsText = checkingMoreAddonsText)
@@ -823,6 +877,7 @@ internal fun StreamList(
                 }
             }
         }
+    }
     }
     }
 }

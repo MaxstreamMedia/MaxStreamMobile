@@ -103,7 +103,11 @@ import com.nuvio.app.features.streams.StreamBadgeSettingsRepository
 import com.nuvio.app.features.streams.StreamCard
 import com.nuvio.app.features.streams.StreamItem
 import com.nuvio.app.features.streams.StreamLanguageOption
+import com.nuvio.app.features.streams.DEFAULT_MAX_TOTAL_CURATED_LINKS
+import com.nuvio.app.features.streams.FOUR_K_DISCLAIMER_MESSAGE
+import com.nuvio.app.features.streams.ONLY_FOUR_K_MOBILE_MESSAGE
 import com.nuvio.app.features.streams.applyLanguageSortAndFilter
+import com.nuvio.app.features.streams.curateStreamGroups
 import com.nuvio.app.features.streams.collectAvailableLanguageCounts
 import kotlinx.coroutines.launch
 
@@ -833,58 +837,104 @@ fun OmniScreen(
                                 )
                             )
                         }
+                        var showAllOmniLinks by remember(streamLinks, selectedLanguageFilter) { mutableStateOf(false) }
                         val languageCounts = remember(rawGroups) {
                             collectAvailableLanguageCounts(rawGroups)
                         }
-                        val sortedGroups = remember(
-                            rawGroups,
-                            selectedLanguageFilter,
-                            playerSettings.preferredAudioLanguage,
-                            playerSettings.secondaryPreferredAudioLanguage,
-                        ) {
-                            applyLanguageSortAndFilter(
-                                groups = rawGroups,
-                                selectedLanguage = selectedLanguageFilter,
-                                preferredAudioCode = playerSettings.preferredAudioLanguage,
-                                secondaryAudioCode = playerSettings.secondaryPreferredAudioLanguage,
-                            )
-                        }
-                        val visibleStreams = remember(sortedGroups) {
-                            sortedGroups.flatMap { it.streams }
-                        }
 
-                        LanguageFilterRow(
-                            languageCounts = languageCounts,
-                            selectedLanguage = selectedLanguageFilter,
-                            onLanguageSelected = { selectedLanguageFilter = it },
-                            contentPadding = PaddingValues(vertical = 2.dp),
-                        )
-
-                        LazyColumn(
+                        androidx.compose.foundation.layout.BoxWithConstraints(
                             modifier = Modifier.weight(1f).fillMaxWidth(),
-                            contentPadding = PaddingValues(bottom = nuvioSafeBottomPadding(88.dp)),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            items(visibleStreams, key = { "${it.url}_${it.title}" }) { streamItem ->
-                                val link = linkByUrl[streamItem.url ?: streamItem.title.orEmpty()] ?: return@items
-                                StreamCard(
-                                    stream = streamItem,
-                                    enabled = true,
-                                    appendInstantServiceToDefaultName = false,
-                                    showFileSizeBadges = streamBadgeSettings.showFileSizeBadges,
-                                    showAddonLogo = streamBadgeSettings.showAddonLogo,
-                                    badgePlacement = streamBadgeSettings.badgePlacement,
-                                    onClick = {
-                                        val playTitle = activeDetail?.title ?: currentItem.title
-                                        val playPoster = activeDetail?.posterUrl ?: currentItem.posterUrl
-                                        val enrichedLink = link.copy(
-                                            scraperId = currentItem.scraperId,
-                                            itemUrl = currentItem.url,
-                                        )
-                                        activeItem = null
-                                        onPlayLink(playTitle, enrichedLink, playPoster)
-                                    },
+                            val allowFourK = maxWidth >= 768.dp
+                            val curation = remember(
+                                rawGroups,
+                                selectedLanguageFilter,
+                                playerSettings.preferredAudioLanguage,
+                                playerSettings.secondaryPreferredAudioLanguage,
+                                allowFourK,
+                                showAllOmniLinks,
+                            ) {
+                                curateStreamGroups(
+                                    groups = rawGroups,
+                                    selectedLanguage = selectedLanguageFilter,
+                                    preferredAudioCode = playerSettings.preferredAudioLanguage,
+                                    secondaryAudioCode = playerSettings.secondaryPreferredAudioLanguage,
+                                    allowFourK = allowFourK,
+                                    expanded = showAllOmniLinks,
                                 )
+                            }
+                            val visibleStreams = remember(curation) {
+                                curation.groups.flatMap { it.streams }
+                            }
+
+                            Column(modifier = Modifier.fillMaxSize()) {
+                                LanguageFilterRow(
+                                    languageCounts = languageCounts,
+                                    selectedLanguage = selectedLanguageFilter,
+                                    onLanguageSelected = { selectedLanguageFilter = it },
+                                    contentPadding = PaddingValues(vertical = 2.dp),
+                                )
+                                if (curation.onlyFourKFallback) {
+                                    Text(
+                                        text = ONLY_FOUR_K_MOBILE_MESSAGE,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color.White.copy(alpha = 0.8f),
+                                        modifier = Modifier.padding(vertical = 4.dp),
+                                    )
+                                } else if (allowFourK && curation.hasFourKVisible) {
+                                    Text(
+                                        text = FOUR_K_DISCLAIMER_MESSAGE,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color.White.copy(alpha = 0.72f),
+                                        modifier = Modifier.padding(vertical = 4.dp),
+                                    )
+                                }
+
+                                LazyColumn(
+                                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                                    contentPadding = PaddingValues(bottom = nuvioSafeBottomPadding(88.dp)),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    items(visibleStreams, key = { "${it.url}_${it.title}" }) { streamItem ->
+                                        val link = linkByUrl[streamItem.url ?: streamItem.title.orEmpty()] ?: return@items
+                                        StreamCard(
+                                            stream = streamItem,
+                                            enabled = true,
+                                            appendInstantServiceToDefaultName = false,
+                                            showFileSizeBadges = streamBadgeSettings.showFileSizeBadges,
+                                            showAddonLogo = streamBadgeSettings.showAddonLogo,
+                                            badgePlacement = streamBadgeSettings.badgePlacement,
+                                            onClick = {
+                                                val playTitle = activeDetail?.title ?: currentItem.title
+                                                val playPoster = activeDetail?.posterUrl ?: currentItem.posterUrl
+                                                val enrichedLink = link.copy(
+                                                    scraperId = currentItem.scraperId,
+                                                    itemUrl = currentItem.url,
+                                                )
+                                                activeItem = null
+                                                onPlayLink(playTitle, enrichedLink, playPoster)
+                                            },
+                                        )
+                                    }
+                                    if (curation.hiddenCount > 0 || (showAllOmniLinks && curation.totalAvailableCount > DEFAULT_MAX_TOTAL_CURATED_LINKS)) {
+                                        item(key = "omni_toggle_all_links") {
+                                            androidx.compose.material3.TextButton(
+                                                onClick = { showAllOmniLinks = !showAllOmniLinks },
+                                                modifier = Modifier.fillMaxWidth(),
+                                            ) {
+                                                Text(
+                                                    text = if (showAllOmniLinks) {
+                                                        "Show fewer links"
+                                                    } else {
+                                                        "Show all links (${curation.totalAvailableCount})"
+                                                    },
+                                                    color = Color.White,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
