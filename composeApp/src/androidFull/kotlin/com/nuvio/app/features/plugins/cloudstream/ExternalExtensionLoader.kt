@@ -11,10 +11,13 @@ import com.lagradost.cloudstream3.plugins.CloudstreamPlugin
 import com.lagradost.cloudstream3.plugins.Plugin
 import com.lagradost.cloudstream3.utils.ExtractorApi
 import com.lagradost.cloudstream3.utils.extractorApis
+import com.lagradost.nicehttp.ignoreAllSSLErrors
+import com.nuvio.app.core.network.IPv4FirstDns
 import com.nuvio.app.features.plugins.PluginStorage
 import dalvik.system.DexClassLoader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.Cache
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.conscrypt.Conscrypt
@@ -116,9 +119,11 @@ internal object ExternalExtensionLoader {
     private var cloudstreamInitialized = false
 
     private val httpClient = OkHttpClient.Builder()
+        .dns(IPv4FirstDns())
         .connectTimeout(60, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .followRedirects(true)
+        .followSslRedirects(true)
         .build()
 
     private val apiCache = ConcurrentHashMap<String, MainAPI>()
@@ -151,11 +156,20 @@ internal object ExternalExtensionLoader {
             AcraApplication.context = context
             try {
                 app.baseClient = OkHttpClient.Builder()
+                    .dns(IPv4FirstDns())
                     .connectTimeout(30, TimeUnit.SECONDS)
                     .readTimeout(30, TimeUnit.SECONDS)
                     .followRedirects(true)
+                    .followSslRedirects(true)
+                    .ignoreAllSSLErrors()
+                    .cache(
+                        Cache(
+                            directory = File(context.cacheDir, "cs_http_cache"),
+                            maxSize = 50L * 1024L * 1024L,
+                        ),
+                    )
                     .build()
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 Log.w(TAG, "Failed to configure app.baseClient: ${e.message}")
             }
             cloudstreamInitialized = true

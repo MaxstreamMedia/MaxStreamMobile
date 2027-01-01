@@ -159,6 +159,8 @@ fun OmniScreen(
     var loadingDetail by remember { mutableStateOf(false) }
     var streamLinks by remember { mutableStateOf<List<OmniStreamLink>>(emptyList()) }
     var loadingLinks by remember { mutableStateOf(false) }
+    var linksAttempted by remember { mutableStateOf(false) }
+    var lastDataUrl by remember { mutableStateOf<String?>(null) }
     var detailError by remember { mutableStateOf<String?>(null) }
 
     fun loadProviderHome(provider: OmniProviderInfo?) {
@@ -200,6 +202,8 @@ fun OmniScreen(
         activeItem = item
         activeDetail = null
         streamLinks = emptyList()
+        linksAttempted = false
+        lastDataUrl = null
         detailError = null
         loadingDetail = true
         scope.launch {
@@ -208,11 +212,13 @@ fun OmniScreen(
                     activeDetail = detail
                     val direct = detail.directDataUrl
                     if (detail.episodes.isEmpty() && !direct.isNullOrBlank()) {
+                        lastDataUrl = direct
                         loadingLinks = true
                         OmniBridge.loadLinks(item.scraperId, direct)
                             .onSuccess { links -> streamLinks = links }
-                            .onFailure { detailError = it.message }
+                            .onFailure { detailError = it.message ?: "Failed to load sources" }
                         loadingLinks = false
+                        linksAttempted = true
                     }
                 }
                 .onFailure { detailError = it.message ?: "Failed to load details" }
@@ -791,12 +797,48 @@ fun OmniScreen(
                         }
                     }
                     detailError != null -> {
-                        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        Column(
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
                             Text(
                                 text = detailError.orEmpty(),
                                 color = MaterialTheme.colorScheme.error,
                                 style = MaterialTheme.typography.bodyMedium,
                             )
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                androidx.compose.material3.Button(
+                                    onClick = {
+                                        val retryUrl = lastDataUrl
+                                        if (!retryUrl.isNullOrBlank()) {
+                                            loadingLinks = true
+                                            detailError = null
+                                            linksAttempted = false
+                                            scope.launch {
+                                                OmniBridge.loadLinks(currentItem.scraperId, retryUrl)
+                                                    .onSuccess { links -> streamLinks = links }
+                                                    .onFailure { detailError = it.message ?: "Failed to load sources" }
+                                                loadingLinks = false
+                                                linksAttempted = true
+                                            }
+                                        } else {
+                                            openItem(currentItem)
+                                        }
+                                    },
+                                ) {
+                                    Text("Retry")
+                                }
+                                androidx.compose.material3.OutlinedButton(
+                                    onClick = {
+                                        activeItem = null
+                                        showServerSheet = true
+                                    },
+                                ) {
+                                    Text("Switch Server", color = Color.White)
+                                }
+                            }
                         }
                     }
                     loadingLinks -> {
@@ -940,6 +982,36 @@ fun OmniScreen(
                     }
                     activeDetail?.episodes?.isNotEmpty() == true -> {
                         val episodes = activeDetail?.episodes.orEmpty()
+                        if (linksAttempted && streamLinks.isEmpty()) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = Color.White.copy(alpha = 0.12f),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = "No playable sources found from $selectedServerLabel.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color.White.copy(alpha = 0.88f),
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    androidx.compose.material3.TextButton(
+                                        onClick = {
+                                            activeItem = null
+                                            showServerSheet = true
+                                        },
+                                    ) {
+                                        Text("Switch", color = Color.White)
+                                    }
+                                }
+                            }
+                        }
                         Text(
                             text = "Episodes (${episodes.size})",
                             style = MaterialTheme.typography.titleMedium,
@@ -954,13 +1026,16 @@ fun OmniScreen(
                             items(episodes, key = { it.dataUrl }) { ep ->
                                 Surface(
                                     onClick = {
+                                        lastDataUrl = ep.dataUrl
                                         loadingLinks = true
+                                        linksAttempted = false
                                         detailError = null
                                         scope.launch {
                                             OmniBridge.loadLinks(currentItem.scraperId, ep.dataUrl)
                                                 .onSuccess { links -> streamLinks = links }
-                                                .onFailure { detailError = it.message }
+                                                .onFailure { detailError = it.message ?: "Failed to load sources" }
                                             loadingLinks = false
+                                            linksAttempted = true
                                         }
                                     },
                                     shape = RoundedCornerShape(12.dp),
@@ -983,6 +1058,58 @@ fun OmniScreen(
                                             tint = MaterialTheme.colorScheme.onSurface,
                                         )
                                     }
+                                }
+                            }
+                        }
+                    }
+                    linksAttempted -> {
+                        Column(
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            Text(
+                                text = "No playable sources found from $selectedServerLabel",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White,
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "This source may be blocked, offline, or missing an extractor. Try retrying or switching servers.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color.White.copy(alpha = 0.78f),
+                            )
+                            Spacer(modifier = Modifier.height(14.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                androidx.compose.material3.Button(
+                                    onClick = {
+                                        val retryUrl = lastDataUrl
+                                        if (!retryUrl.isNullOrBlank()) {
+                                            loadingLinks = true
+                                            detailError = null
+                                            linksAttempted = false
+                                            scope.launch {
+                                                OmniBridge.loadLinks(currentItem.scraperId, retryUrl)
+                                                    .onSuccess { links -> streamLinks = links }
+                                                    .onFailure { detailError = it.message ?: "Failed to load sources" }
+                                                loadingLinks = false
+                                                linksAttempted = true
+                                            }
+                                        } else {
+                                            openItem(currentItem)
+                                        }
+                                    },
+                                ) {
+                                    Text("Retry")
+                                }
+                                androidx.compose.material3.OutlinedButton(
+                                    onClick = {
+                                        activeItem = null
+                                        showServerSheet = true
+                                    },
+                                ) {
+                                    Text("Switch Server", color = Color.White)
                                 }
                             }
                         }
