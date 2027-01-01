@@ -1616,13 +1616,9 @@ internal fun MainAppContent(
                             )
                         },
                         onBack = {
-                            val landingTab = resolveLandingTab(
-                                AppScreenTab.Home,
-                                com.nuvio.app.features.omni.OmniBridge.isSupported &&
-                                    com.nuvio.app.features.omni.OmniBridge.listProviders().isNotEmpty(),
-                            )
+                            val landingTab = if (selectedTab == AppScreenTab.Omni) AppScreenTab.Omni else AppScreenTab.Home
                             if (selectedTab != landingTab) {
-                                activateTab(landingTab)
+                                activateTab(AppScreenTab.Home)
                             } else {
                                 showExitConfirmation = !showExitConfirmation
                             }
@@ -1632,12 +1628,7 @@ internal fun MainAppContent(
                             if (profile.profileIndex != ProfileRepository.state.value.activeProfile?.profileIndex) {
                                 profileSwitchLoading = true
                                 NativeTabBridge.publishTabBarVisible(false)
-                                val landingTab = resolveLandingTab(
-                                    AppScreenTab.Home,
-                                    com.nuvio.app.features.omni.OmniBridge.isSupported &&
-                                        com.nuvio.app.features.omni.OmniBridge.listProviders().isNotEmpty(),
-                                )
-                                activateTab(landingTab)
+                                activateTab(AppScreenTab.Home)
                                 ProfileRepository.selectProfile(profile.profileIndex)
                                 SyncManager.pullAllForProfile(profile.profileIndex)
                             }
