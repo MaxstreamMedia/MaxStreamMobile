@@ -63,7 +63,20 @@ import com.nuvio.app.features.home.components.HomeEmptyStateCard
 import com.nuvio.app.features.home.components.homeSectionHorizontalPaddingForWidth
 import com.nuvio.app.features.home.components.HomeSkeletonRow
 import com.nuvio.app.features.home.components.posterGridColumnCountForWidth
+import com.nuvio.app.features.omni.OmniBridge
+import com.nuvio.app.features.omni.OmniMediaDetail
+import com.nuvio.app.features.omni.OmniStreamLink
 import com.nuvio.app.features.watched.WatchedRepository
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -88,17 +101,64 @@ import nuvio.composeapp.generated.resources.compose_search_recent_searches
 import nuvio.composeapp.generated.resources.compose_search_remove_recent_search
 import org.jetbrains.compose.resources.stringResource
 
+private enum class SearchSourceFilter(val label: String) {
+    All("All"),
+    Catalogs("Catalogs"),
+    Omni("Omni Servers"),
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SearchScreen(
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState(),
     onPosterClick: ((MetaPreview) -> Unit)? = null,
     onPosterLongClick: ((MetaPreview) -> Unit)? = null,
+    onOmniPlayLink: ((title: String, link: OmniStreamLink, posterUrl: String?) -> Unit)? = null,
     searchFocusRequestCount: Int = 0,
     scrollToTopRequests: Flow<Unit> = emptyFlow(),
 ) {
     val focusRequester = remember { FocusRequester() }
     var isSearchFocused by remember { mutableStateOf(false) }
+    val coroutineScope = rememberCoroutineScope()
+    var sourceFilter by rememberSaveable { mutableStateOf(SearchSourceFilter.All) }
+
+    var activeOmniMeta by remember { mutableStateOf<MetaPreview?>(null) }
+    var activeOmniScraperId by remember { mutableStateOf<String?>(null) }
+    var activeOmniDetail by remember { mutableStateOf<OmniMediaDetail?>(null) }
+    var activeOmniLinks by remember { mutableStateOf<List<OmniStreamLink>>(emptyList()) }
+    var activeOmniLoading by remember { mutableStateOf(false) }
+    var activeOmniError by remember { mutableStateOf<String?>(null) }
+
+    val handlePosterClick: (MetaPreview) -> Unit = { meta ->
+        if (meta.id.startsWith("omni::")) {
+            val payload = meta.id.removePrefix("omni::")
+            val scraperId = payload.substringBefore("::")
+            val itemUrl = payload.substringAfter("::")
+            activeOmniMeta = meta
+            activeOmniScraperId = scraperId
+            activeOmniDetail = null
+            activeOmniLinks = emptyList()
+            activeOmniError = null
+            activeOmniLoading = true
+            coroutineScope.launch {
+                OmniBridge.loadDetail(scraperId, itemUrl)
+                    .onSuccess { detail ->
+                        activeOmniDetail = detail
+                        val direct = detail.directDataUrl
+                        if (detail.episodes.isEmpty() && !direct.isNullOrBlank()) {
+                            OmniBridge.loadLinks(scraperId, direct)
+                                .onSuccess { links -> activeOmniLinks = links }
+                                .onFailure { activeOmniError = it.message }
+                        }
+                    }
+                    .onFailure { activeOmniError = it.message ?: "Failed to load" }
+                activeOmniLoading = false
+            }
+        } else {
+            onPosterClick?.invoke(meta)
+        }
+    }
 
     ScreenActivityEffect(listState) { screenActive ->
         if (!screenActive) {
@@ -376,8 +436,30 @@ fun SearchScreen(
                     }
 
                     else -> {
+                        val hasOmniSections = uiState.sections.any { it.key.startsWith("omni:") }
+                        if (hasOmniSections) {
+                            item(key = "search_source_filters") {
+                                LazyRow(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = homeSectionPadding, vertical = 4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    items(SearchSourceFilter.entries) { filter ->
+                                        FilterChip(
+                                            selected = sourceFilter == filter,
+                                            onClick = { sourceFilter = filter },
+                                            label = { Text(filter.label) },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        val filteredSections = when (sourceFilter) {
+                            SearchSourceFilter.All -> uiState.sections
+                            SearchSourceFilter.Catalogs -> uiState.sections.filterNot { it.key.startsWith("omni:") }
+                            SearchSourceFilter.Omni -> uiState.sections.filter { it.key.startsWith("omni:") }
+                        }
                         items(
-                            items = uiState.sections.withDuplicateSafeLazyKeys { section -> section.key },
+                            items = filteredSections.withDuplicateSafeLazyKeys { section -> section.key },
                             key = { section -> section.lazyKey },
                         ) { keyedSection ->
                             val section = keyedSection.value
@@ -386,7 +468,7 @@ fun SearchScreen(
                                 modifier = Modifier.padding(bottom = 12.dp),
                                 watchedKeys = watchedUiState.watchedKeys,
                                 fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
-                                onPosterClick = onPosterClick,
+                                onPosterClick = handlePosterClick,
                                 onPosterLongClick = onPosterLongClick,
                             )
                         }
@@ -399,6 +481,93 @@ fun SearchScreen(
                         }
                     }
                 }
+            }
+        }
+    }
+
+    val omniMeta = activeOmniMeta
+    if (omniMeta != null) {
+        ModalBottomSheet(
+            onDismissRequest = { activeOmniMeta = null },
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = activeOmniDetail?.title ?: omniMeta.name,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                )
+                activeOmniDetail?.plot?.takeIf { it.isNotBlank() }?.let { plot ->
+                    Text(
+                        text = plot,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                when {
+                    activeOmniLoading -> {
+                        Box(modifier = Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator()
+                        }
+                    }
+                    !activeOmniError.isNullOrBlank() && activeOmniLinks.isEmpty() && activeOmniDetail?.episodes.isNullOrEmpty() -> {
+                        Text(
+                            text = activeOmniError.orEmpty(),
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                    activeOmniLinks.isNotEmpty() -> {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxWidth().height(260.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            items(activeOmniLinks) { link ->
+                                Button(
+                                    onClick = {
+                                        val title = activeOmniDetail?.title ?: omniMeta.name
+                                        val poster = activeOmniDetail?.posterUrl ?: omniMeta.poster
+                                        activeOmniMeta = null
+                                        onOmniPlayLink?.invoke(title, link, poster)
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text("${link.name} ${link.quality}".trim())
+                                }
+                            }
+                        }
+                    }
+                    activeOmniDetail?.episodes?.isNotEmpty() == true -> {
+                        val episodes = activeOmniDetail?.episodes.orEmpty()
+                        val scraperId = activeOmniScraperId.orEmpty()
+                        LazyColumn(
+                            modifier = Modifier.fillMaxWidth().height(280.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            items(episodes) { ep ->
+                                OutlinedButton(
+                                    onClick = {
+                                        activeOmniLoading = true
+                                        activeOmniError = null
+                                        coroutineScope.launch {
+                                            OmniBridge.loadLinks(scraperId, ep.dataUrl)
+                                                .onSuccess { links -> activeOmniLinks = links }
+                                                .onFailure { activeOmniError = it.message }
+                                            activeOmniLoading = false
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text(ep.name)
+                                }
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
             }
         }
     }

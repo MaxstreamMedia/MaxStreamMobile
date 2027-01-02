@@ -150,13 +150,13 @@ internal object MatroskaChapterParser {
         return length
     }
 
-    private fun flag(bytes: ByteArray, parent: Element, id: Long, default: Boolean): Boolean =
+    internal fun flag(bytes: ByteArray, parent: Element, id: Long, default: Boolean): Boolean =
         children(bytes, parent).firstOrNull { it.id == id }
             ?.let { readUnsigned(bytes, it) }
             ?.let { it != 0L }
             ?: default
 
-    private fun children(bytes: ByteArray, parent: Element): List<Element> {
+    internal fun children(bytes: ByteArray, parent: Element): List<Element> {
         val end = parent.end?.coerceAtMost(bytes.size.toLong()) ?: return emptyList()
         val result = mutableListOf<Element>()
         var position = parent.dataOffset
@@ -170,7 +170,7 @@ internal object MatroskaChapterParser {
         return result
     }
 
-    private fun readUnsigned(bytes: ByteArray, element: Element): Long? {
+    internal fun readUnsigned(bytes: ByteArray, element: Element): Long? {
         if (element.dataSize !in 1L..8L) return null
         var value = 0L
         for (i in 0 until element.dataSize.toInt()) {
@@ -179,7 +179,7 @@ internal object MatroskaChapterParser {
         return value
     }
 
-    private fun readUtf8(bytes: ByteArray, element: Element): String? {
+    internal fun readUtf8(bytes: ByteArray, element: Element): String? {
         val end = element.end ?: return null
         if (end > bytes.size) return null
         return bytes.decodeToString(element.dataOffset.toInt(), end.toInt()).trimEnd('\u0000').trim()

@@ -12,6 +12,8 @@ import com.nuvio.app.core.ui.rememberPosterCardStyleUiState
 import com.nuvio.app.features.home.HomeCatalogSection
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.stableKey
+import com.nuvio.app.features.streams.CardStreamPreview
+import com.nuvio.app.features.streams.StreamLinkCacheRepository
 import com.nuvio.app.features.watching.application.WatchingState
 
 @Composable
@@ -21,6 +23,7 @@ fun HomeCatalogRowSection(
     entries: List<MetaPreview> = section.items,
     watchedKeys: Set<String> = emptySet(),
     fullyWatchedSeriesKeys: Set<String> = emptySet(),
+    streamPreviews: Map<String, CardStreamPreview> = emptyMap(),
     sectionPadding: Dp? = null,
     onViewAllClick: (() -> Unit)? = null,
     onPosterClick: ((MetaPreview) -> Unit)? = null,
@@ -32,6 +35,7 @@ fun HomeCatalogRowSection(
             entries = entries,
             watchedKeys = watchedKeys,
             fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
+            streamPreviews = streamPreviews,
             modifier = modifier.fillMaxWidth(),
             sectionPadding = sectionPadding,
             onViewAllClick = onViewAllClick,
@@ -45,6 +49,7 @@ fun HomeCatalogRowSection(
                 entries = entries,
                 watchedKeys = watchedKeys,
                 fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
+                streamPreviews = streamPreviews,
                 modifier = Modifier.fillMaxWidth(),
                 sectionPadding = homeSectionHorizontalPaddingForWidth(maxWidth.value),
                 onViewAllClick = onViewAllClick,
@@ -61,6 +66,7 @@ private fun HomeCatalogRowSectionContent(
     entries: List<MetaPreview>,
     watchedKeys: Set<String>,
     fullyWatchedSeriesKeys: Set<String>,
+    streamPreviews: Map<String, CardStreamPreview>,
     modifier: Modifier,
     sectionPadding: Dp,
     onViewAllClick: (() -> Unit)?,
@@ -79,9 +85,11 @@ private fun HomeCatalogRowSectionContent(
         viewAllPillSize = NuvioViewAllPillSize.Compact,
         key = { item -> item.stableKey() },
     ) { item ->
+        val contentKey = StreamLinkCacheRepository.contentKey(type = item.type, videoId = item.id)
         HomePosterCard(
             item = item,
             useLandscapeBackdropMode = posterCardStyle.catalogLandscapeModeEnabled,
+            streamPreview = streamPreviews[contentKey],
             isWatched = WatchingState.isPosterWatched(
                 watchedKeys = watchedKeys,
                 item = item,

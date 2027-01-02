@@ -1616,7 +1616,8 @@ internal fun MainAppContent(
                             )
                         },
                         onBack = {
-                            if (selectedTab != AppScreenTab.Home) {
+                            val landingTab = if (selectedTab == AppScreenTab.Omni) AppScreenTab.Omni else AppScreenTab.Home
+                            if (selectedTab != landingTab) {
                                 activateTab(AppScreenTab.Home)
                             } else {
                                 showExitConfirmation = !showExitConfirmation
@@ -2235,6 +2236,6 @@ internal fun MainAppContent(
 private fun AppRoute?.drawsUnderVerticalBar(selectedTab: AppScreenTab): Boolean =
     when (this) {
         is DetailRoute, is StreamRoute, is PlayerRoute -> true
-        is TabsRoute -> selectedTab == AppScreenTab.Home || selectedTab == AppScreenTab.Library
+        is TabsRoute -> selectedTab == AppScreenTab.Home || selectedTab == AppScreenTab.Omni || selectedTab == AppScreenTab.Library
         else -> false
     }

@@ -16,6 +16,29 @@ enum class AppScreenTab {
     }
 }
 
+internal fun resolveLandingTab(requestedTab: AppScreenTab, omniAvailable: Boolean): AppScreenTab = when {
+    requestedTab == AppScreenTab.Home && omniAvailable -> AppScreenTab.Omni
+    requestedTab == AppScreenTab.Omni && !omniAvailable -> AppScreenTab.Home
+    else -> requestedTab
+}
+
+internal fun orderedPrimaryTabs(omniAvailable: Boolean): List<AppScreenTab> = if (omniAvailable) {
+    listOf(
+        AppScreenTab.Omni,
+        AppScreenTab.Search,
+        AppScreenTab.Home,
+        AppScreenTab.Library,
+        AppScreenTab.Settings,
+    )
+} else {
+    listOf(
+        AppScreenTab.Home,
+        AppScreenTab.Search,
+        AppScreenTab.Library,
+        AppScreenTab.Settings,
+    )
+}
+
 internal fun AppScreenTab.toNativeNavigationTab(): NativeNavigationTab = when (this) {
     AppScreenTab.Home -> NativeNavigationTab.Home
     AppScreenTab.Search -> NativeNavigationTab.Search

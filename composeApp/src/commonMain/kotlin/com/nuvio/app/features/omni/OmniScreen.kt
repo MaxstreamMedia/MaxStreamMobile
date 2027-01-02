@@ -103,7 +103,11 @@ import com.nuvio.app.features.streams.StreamBadgeSettingsRepository
 import com.nuvio.app.features.streams.StreamCard
 import com.nuvio.app.features.streams.StreamItem
 import com.nuvio.app.features.streams.StreamLanguageOption
+import com.nuvio.app.features.streams.DEFAULT_MAX_TOTAL_CURATED_LINKS
+import com.nuvio.app.features.streams.FOUR_K_DISCLAIMER_MESSAGE
+import com.nuvio.app.features.streams.ONLY_FOUR_K_MOBILE_MESSAGE
 import com.nuvio.app.features.streams.applyLanguageSortAndFilter
+import com.nuvio.app.features.streams.curateStreamGroups
 import com.nuvio.app.features.streams.collectAvailableLanguageCounts
 import kotlinx.coroutines.launch
 
@@ -155,6 +159,8 @@ fun OmniScreen(
     var loadingDetail by remember { mutableStateOf(false) }
     var streamLinks by remember { mutableStateOf<List<OmniStreamLink>>(emptyList()) }
     var loadingLinks by remember { mutableStateOf(false) }
+    var linksAttempted by remember { mutableStateOf(false) }
+    var lastDataUrl by remember { mutableStateOf<String?>(null) }
     var detailError by remember { mutableStateOf<String?>(null) }
 
     fun loadProviderHome(provider: OmniProviderInfo?) {
@@ -196,6 +202,8 @@ fun OmniScreen(
         activeItem = item
         activeDetail = null
         streamLinks = emptyList()
+        linksAttempted = false
+        lastDataUrl = null
         detailError = null
         loadingDetail = true
         scope.launch {
@@ -204,11 +212,13 @@ fun OmniScreen(
                     activeDetail = detail
                     val direct = detail.directDataUrl
                     if (detail.episodes.isEmpty() && !direct.isNullOrBlank()) {
+                        lastDataUrl = direct
                         loadingLinks = true
                         OmniBridge.loadLinks(item.scraperId, direct)
                             .onSuccess { links -> streamLinks = links }
-                            .onFailure { detailError = it.message }
+                            .onFailure { detailError = it.message ?: "Failed to load sources" }
                         loadingLinks = false
+                        linksAttempted = true
                     }
                 }
                 .onFailure { detailError = it.message ?: "Failed to load details" }
@@ -787,12 +797,48 @@ fun OmniScreen(
                         }
                     }
                     detailError != null -> {
-                        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        Column(
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
                             Text(
                                 text = detailError.orEmpty(),
                                 color = MaterialTheme.colorScheme.error,
                                 style = MaterialTheme.typography.bodyMedium,
                             )
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                androidx.compose.material3.Button(
+                                    onClick = {
+                                        val retryUrl = lastDataUrl
+                                        if (!retryUrl.isNullOrBlank()) {
+                                            loadingLinks = true
+                                            detailError = null
+                                            linksAttempted = false
+                                            scope.launch {
+                                                OmniBridge.loadLinks(currentItem.scraperId, retryUrl)
+                                                    .onSuccess { links -> streamLinks = links }
+                                                    .onFailure { detailError = it.message ?: "Failed to load sources" }
+                                                loadingLinks = false
+                                                linksAttempted = true
+                                            }
+                                        } else {
+                                            openItem(currentItem)
+                                        }
+                                    },
+                                ) {
+                                    Text("Retry")
+                                }
+                                androidx.compose.material3.OutlinedButton(
+                                    onClick = {
+                                        activeItem = null
+                                        showServerSheet = true
+                                    },
+                                ) {
+                                    Text("Switch Server", color = Color.White)
+                                }
+                            }
                         }
                     }
                     loadingLinks -> {
@@ -833,63 +879,139 @@ fun OmniScreen(
                                 )
                             )
                         }
+                        var showAllOmniLinks by remember(streamLinks, selectedLanguageFilter) { mutableStateOf(false) }
                         val languageCounts = remember(rawGroups) {
                             collectAvailableLanguageCounts(rawGroups)
                         }
-                        val sortedGroups = remember(
-                            rawGroups,
-                            selectedLanguageFilter,
-                            playerSettings.preferredAudioLanguage,
-                            playerSettings.secondaryPreferredAudioLanguage,
-                        ) {
-                            applyLanguageSortAndFilter(
-                                groups = rawGroups,
-                                selectedLanguage = selectedLanguageFilter,
-                                preferredAudioCode = playerSettings.preferredAudioLanguage,
-                                secondaryAudioCode = playerSettings.secondaryPreferredAudioLanguage,
-                            )
-                        }
-                        val visibleStreams = remember(sortedGroups) {
-                            sortedGroups.flatMap { it.streams }
-                        }
 
-                        LanguageFilterRow(
-                            languageCounts = languageCounts,
-                            selectedLanguage = selectedLanguageFilter,
-                            onLanguageSelected = { selectedLanguageFilter = it },
-                            contentPadding = PaddingValues(vertical = 2.dp),
-                        )
-
-                        LazyColumn(
+                        androidx.compose.foundation.layout.BoxWithConstraints(
                             modifier = Modifier.weight(1f).fillMaxWidth(),
-                            contentPadding = PaddingValues(bottom = nuvioSafeBottomPadding(88.dp)),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            items(visibleStreams, key = { "${it.url}_${it.title}" }) { streamItem ->
-                                val link = linkByUrl[streamItem.url ?: streamItem.title.orEmpty()] ?: return@items
-                                StreamCard(
-                                    stream = streamItem,
-                                    enabled = true,
-                                    appendInstantServiceToDefaultName = false,
-                                    showFileSizeBadges = streamBadgeSettings.showFileSizeBadges,
-                                    showAddonLogo = streamBadgeSettings.showAddonLogo,
-                                    badgePlacement = streamBadgeSettings.badgePlacement,
-                                    onClick = {
-                                        val playTitle = activeDetail?.title ?: currentItem.title
-                                        val playPoster = activeDetail?.posterUrl ?: currentItem.posterUrl
-                                        val enrichedLink = link.copy(
-                                            scraperId = currentItem.scraperId,
-                                            itemUrl = currentItem.url,
-                                        )
-                                        activeItem = null
-                                        onPlayLink(playTitle, enrichedLink, playPoster)
-                                    },
+                            val allowFourK = maxWidth >= 768.dp
+                            val curation = remember(
+                                rawGroups,
+                                selectedLanguageFilter,
+                                playerSettings.preferredAudioLanguage,
+                                playerSettings.secondaryPreferredAudioLanguage,
+                                allowFourK,
+                                showAllOmniLinks,
+                            ) {
+                                curateStreamGroups(
+                                    groups = rawGroups,
+                                    selectedLanguage = selectedLanguageFilter,
+                                    preferredAudioCode = playerSettings.preferredAudioLanguage,
+                                    secondaryAudioCode = playerSettings.secondaryPreferredAudioLanguage,
+                                    allowFourK = allowFourK,
+                                    expanded = showAllOmniLinks,
                                 )
+                            }
+                            val visibleStreams = remember(curation) {
+                                curation.groups.flatMap { it.streams }
+                            }
+
+                            Column(modifier = Modifier.fillMaxSize()) {
+                                LanguageFilterRow(
+                                    languageCounts = languageCounts,
+                                    selectedLanguage = selectedLanguageFilter,
+                                    onLanguageSelected = { selectedLanguageFilter = it },
+                                    contentPadding = PaddingValues(vertical = 2.dp),
+                                )
+                                if (curation.onlyFourKFallback) {
+                                    Text(
+                                        text = ONLY_FOUR_K_MOBILE_MESSAGE,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color.White.copy(alpha = 0.8f),
+                                        modifier = Modifier.padding(vertical = 4.dp),
+                                    )
+                                } else if (allowFourK && curation.hasFourKVisible) {
+                                    Text(
+                                        text = FOUR_K_DISCLAIMER_MESSAGE,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color.White.copy(alpha = 0.72f),
+                                        modifier = Modifier.padding(vertical = 4.dp),
+                                    )
+                                }
+
+                                LazyColumn(
+                                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                                    contentPadding = PaddingValues(bottom = nuvioSafeBottomPadding(88.dp)),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    items(visibleStreams, key = { "${it.url}_${it.title}" }) { streamItem ->
+                                        val link = linkByUrl[streamItem.url ?: streamItem.title.orEmpty()] ?: return@items
+                                        StreamCard(
+                                            stream = streamItem,
+                                            enabled = true,
+                                            appendInstantServiceToDefaultName = false,
+                                            showFileSizeBadges = streamBadgeSettings.showFileSizeBadges,
+                                            showAddonLogo = streamBadgeSettings.showAddonLogo,
+                                            badgePlacement = streamBadgeSettings.badgePlacement,
+                                            onClick = {
+                                                val playTitle = activeDetail?.title ?: currentItem.title
+                                                val playPoster = activeDetail?.posterUrl ?: currentItem.posterUrl
+                                                val enrichedLink = link.copy(
+                                                    scraperId = currentItem.scraperId,
+                                                    itemUrl = currentItem.url,
+                                                )
+                                                activeItem = null
+                                                onPlayLink(playTitle, enrichedLink, playPoster)
+                                            },
+                                        )
+                                    }
+                                    if (curation.hiddenCount > 0 || (showAllOmniLinks && curation.totalAvailableCount > DEFAULT_MAX_TOTAL_CURATED_LINKS)) {
+                                        item(key = "omni_toggle_all_links") {
+                                            androidx.compose.material3.TextButton(
+                                                onClick = { showAllOmniLinks = !showAllOmniLinks },
+                                                modifier = Modifier.fillMaxWidth(),
+                                            ) {
+                                                Text(
+                                                    text = if (showAllOmniLinks) {
+                                                        "Show fewer links"
+                                                    } else {
+                                                        "Show all links (${curation.totalAvailableCount})"
+                                                    },
+                                                    color = Color.White,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
                     activeDetail?.episodes?.isNotEmpty() == true -> {
                         val episodes = activeDetail?.episodes.orEmpty()
+                        if (linksAttempted && streamLinks.isEmpty()) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = Color.White.copy(alpha = 0.12f),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = "No playable sources found from $selectedServerLabel.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color.White.copy(alpha = 0.88f),
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    androidx.compose.material3.TextButton(
+                                        onClick = {
+                                            activeItem = null
+                                            showServerSheet = true
+                                        },
+                                    ) {
+                                        Text("Switch", color = Color.White)
+                                    }
+                                }
+                            }
+                        }
                         Text(
                             text = "Episodes (${episodes.size})",
                             style = MaterialTheme.typography.titleMedium,
@@ -904,13 +1026,16 @@ fun OmniScreen(
                             items(episodes, key = { it.dataUrl }) { ep ->
                                 Surface(
                                     onClick = {
+                                        lastDataUrl = ep.dataUrl
                                         loadingLinks = true
+                                        linksAttempted = false
                                         detailError = null
                                         scope.launch {
                                             OmniBridge.loadLinks(currentItem.scraperId, ep.dataUrl)
                                                 .onSuccess { links -> streamLinks = links }
-                                                .onFailure { detailError = it.message }
+                                                .onFailure { detailError = it.message ?: "Failed to load sources" }
                                             loadingLinks = false
+                                            linksAttempted = true
                                         }
                                     },
                                     shape = RoundedCornerShape(12.dp),
@@ -933,6 +1058,58 @@ fun OmniScreen(
                                             tint = MaterialTheme.colorScheme.onSurface,
                                         )
                                     }
+                                }
+                            }
+                        }
+                    }
+                    linksAttempted -> {
+                        Column(
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            Text(
+                                text = "No playable sources found from $selectedServerLabel",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White,
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "This source may be blocked, offline, or missing an extractor. Try retrying or switching servers.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color.White.copy(alpha = 0.78f),
+                            )
+                            Spacer(modifier = Modifier.height(14.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                androidx.compose.material3.Button(
+                                    onClick = {
+                                        val retryUrl = lastDataUrl
+                                        if (!retryUrl.isNullOrBlank()) {
+                                            loadingLinks = true
+                                            detailError = null
+                                            linksAttempted = false
+                                            scope.launch {
+                                                OmniBridge.loadLinks(currentItem.scraperId, retryUrl)
+                                                    .onSuccess { links -> streamLinks = links }
+                                                    .onFailure { detailError = it.message ?: "Failed to load sources" }
+                                                loadingLinks = false
+                                                linksAttempted = true
+                                            }
+                                        } else {
+                                            openItem(currentItem)
+                                        }
+                                    },
+                                ) {
+                                    Text("Retry")
+                                }
+                                androidx.compose.material3.OutlinedButton(
+                                    onClick = {
+                                        activeItem = null
+                                        showServerSheet = true
+                                    },
+                                ) {
+                                    Text("Switch Server", color = Color.White)
                                 }
                             }
                         }

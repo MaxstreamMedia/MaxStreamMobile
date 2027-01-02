@@ -1,7 +1,9 @@
 package com.nuvio.app.features.plugins
 
+import android.app.Activity
 import android.content.Context
 import android.content.SharedPreferences
+import com.lagradost.cloudstream3.AcraApplication
 
 internal object PluginStorage {
     private const val preferencesName = "nuvio_plugins"
@@ -14,9 +16,14 @@ internal object PluginStorage {
         private set
 
     fun initialize(context: Context) {
-        appContext = context.applicationContext
-        preferences = context.getSharedPreferences(preferencesName, Context.MODE_PRIVATE)
-        scraperCodeStore = PluginScraperCodeFileStore(context.filesDir.resolve(scraperCodeDirectoryName))
+        val appCtx = context.applicationContext
+        appContext = appCtx
+        AcraApplication.context = appCtx
+        if (context is Activity) {
+            AcraApplication.setActivity(context)
+        }
+        preferences = appCtx.getSharedPreferences(preferencesName, Context.MODE_PRIVATE)
+        scraperCodeStore = PluginScraperCodeFileStore(appCtx.filesDir.resolve(scraperCodeDirectoryName))
     }
 
     fun loadState(profileId: Int): String? =

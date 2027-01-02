@@ -56,12 +56,15 @@ import com.nuvio.app.features.details.seriesPrimaryAction
 import com.nuvio.app.features.home.components.HomeCatalogRowSection
 import com.nuvio.app.features.home.components.HomeContinueWatchingSection
 import com.nuvio.app.features.home.components.HomeEmptyStateCard
+import com.nuvio.app.features.home.components.HomePlanActivationSection
 import com.nuvio.app.features.home.components.HomeHeroReservedSpace
 import com.nuvio.app.features.home.components.HomeHeroSection
 import com.nuvio.app.features.home.components.HomeSkeletonHero
 import com.nuvio.app.features.home.components.HomeSkeletonRow
 import com.nuvio.app.features.home.components.HomeContinueWatchingSectionBottomPadding
 import com.nuvio.app.features.home.components.ContinueWatchingLayout
+import com.nuvio.app.features.streams.HomeCardStreamPreviewStore
+import com.nuvio.app.features.streams.StreamLinkCacheRepository
 import com.nuvio.app.features.tracking.TrackingSettingsRepository
 import com.nuvio.app.features.tracking.WatchProgressSource
 import com.nuvio.app.features.watched.WatchedItem
@@ -940,6 +943,40 @@ fun HomeScreen(
     val keyedEnabledHomeItems = remember(enabledHomeItems) {
         enabledHomeItems.withDuplicateSafeLazyKeys(HomeCatalogSettingsItem::key)
     }
+    val sectionByLazyKey = remember(keyedEnabledHomeItems, sectionsMap) {
+        keyedEnabledHomeItems.mapNotNull { item ->
+            sectionsMap[item.value.key]?.let { item.lazyKey to it }
+        }.toMap()
+    }
+    val streamPreviews by HomeCardStreamPreviewStore.previews.collectAsStateWithLifecycle()
+
+    LaunchedEffect(homeUiState.heroItems) {
+        homeUiState.heroItems.take(3).forEach { hero ->
+            val key = StreamLinkCacheRepository.contentKey(type = hero.type, videoId = hero.id)
+            if (key !in HomeCardStreamPreviewStore.previews.value) {
+                HomeCardStreamPreviewStore.loadCachedPreview(key, runtimeText = hero.runtime)
+            }
+            HomeCardStreamPreviewStore.probeCachedHeroOrFocusedCard(key, runtimeText = hero.runtime)
+        }
+    }
+
+    LaunchedEffect(homeListState, sectionByLazyKey) {
+        snapshotFlow { homeListState.isScrollInProgress }
+            .collect { scrolling ->
+                if (!scrolling) {
+                    val existing = HomeCardStreamPreviewStore.previews.value
+                    homeListState.layoutInfo.visibleItemsInfo.forEach { info ->
+                        val section = sectionByLazyKey[info.key] ?: return@forEach
+                        section.items.take(HOME_CATALOG_PREVIEW_LIMIT).forEach { item ->
+                            val key = StreamLinkCacheRepository.contentKey(type = item.type, videoId = item.id)
+                            if (key !in existing) {
+                                HomeCardStreamPreviewStore.loadCachedPreview(key, runtimeText = item.runtime)
+                            }
+                        }
+                    }
+                }
+            }
+    }
     val resolvedBadgeInputs = remember(activeProfileId, effectiveWatchProgressSource) {
         mutableStateOf<Triple<WatchedUiState, List<WatchProgressEntry>, String>?>(null)
     }
@@ -1140,10 +1177,13 @@ fun HomeScreen(
                             }
 
                             else -> {
-                                HomeEmptyStateCard(
+                                HomePlanActivationSection(
                                     modifier = Modifier.padding(horizontal = 16.dp),
-                                    title = stringResource(Res.string.home_empty_no_sources_title),
-                                    message = stringResource(Res.string.home_empty_no_sources_message),
+                                    onRefreshSync = {
+                                        NetworkStatusRepository.requestRefresh(force = true)
+                                        AddonRepository.refreshAll()
+                                        HomeRepository.refresh(AddonRepository.uiState.value.addons.enabledAddons(), force = true)
+                                    },
                                 )
                             }
                         }
@@ -1164,26 +1204,24 @@ fun HomeScreen(
                                     HomeRepository.refresh(AddonRepository.uiState.value.addons.enabledAddons(), force = true)
                                 },
                             )
+                        } else if (!loadFailed) {
+                            HomePlanActivationSection(
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                                onRefreshSync = {
+                                    NetworkStatusRepository.requestRefresh(force = true)
+                                    HomeRepository.refresh(AddonRepository.uiState.value.addons.enabledAddons(), force = true)
+                                },
+                            )
                         } else {
                             HomeEmptyStateCard(
                                 modifier = Modifier.padding(horizontal = 16.dp),
-                                title = stringResource(
-                                    if (loadFailed) {
-                                        Res.string.home_load_failed_title
-                                    } else {
-                                        Res.string.home_empty_no_rows_title
-                                    },
-                                ),
+                                title = stringResource(Res.string.home_load_failed_title),
                                 message = homeUiState.errorMessage
                                     ?: stringResource(Res.string.home_empty_no_rows_message),
-                                actionLabel = if (loadFailed) stringResource(Res.string.action_retry) else null,
-                                onActionClick = if (loadFailed) {
-                                    {
-                                        NetworkStatusRepository.requestRefresh(force = true)
-                                        HomeRepository.refresh(AddonRepository.uiState.value.addons.enabledAddons(), force = true)
-                                    }
-                                } else {
-                                    null
+                                actionLabel = stringResource(Res.string.action_retry),
+                                onActionClick = {
+                                    NetworkStatusRepository.requestRefresh(force = true)
+                                    HomeRepository.refresh(AddonRepository.uiState.value.addons.enabledAddons(), force = true)
                                 },
                             )
                         }
@@ -1236,6 +1274,7 @@ fun HomeScreen(
                                         },
                                         watchedKeys = watchedUiState.watchedKeys,
                                         fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
+                                        streamPreviews = streamPreviews,
                                         onPosterClick = onPosterClick,
                                         onPosterLongClick = onPosterLongClick,
                                     )

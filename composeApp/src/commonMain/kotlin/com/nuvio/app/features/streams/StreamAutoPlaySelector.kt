@@ -52,6 +52,8 @@ object StreamAutoPlaySelector {
         bingeGroupOnly: Boolean = false,
         debridEnabled: Boolean = true,
         activeResolverProviderId: String? = null,
+        allowFourK: Boolean = true,
+        rankingContext: StreamRankingContext? = null,
     ): StreamItem? =
         evaluateAutoPlayStream(
             streams = streams,
@@ -66,6 +68,8 @@ object StreamAutoPlaySelector {
             bingeGroupOnly = bingeGroupOnly,
             debridEnabled = debridEnabled,
             activeResolverProviderId = activeResolverProviderId,
+            allowFourK = allowFourK,
+            rankingContext = rankingContext,
         ).stream
 
     fun evaluateAutoPlayStream(
@@ -81,6 +85,8 @@ object StreamAutoPlaySelector {
         bingeGroupOnly: Boolean = false,
         debridEnabled: Boolean = true,
         activeResolverProviderId: String? = null,
+        allowFourK: Boolean = true,
+        rankingContext: StreamRankingContext? = null,
     ): StreamAutoPlayEvaluation {
         if (streams.isEmpty()) return StreamAutoPlayEvaluation()
 
@@ -89,7 +95,7 @@ object StreamAutoPlaySelector {
             StreamAutoPlaySource.INSTALLED_ADDONS_ONLY -> streams.filter { it.serverTarget != null || it.addonName in installedAddonNames }
             StreamAutoPlaySource.ENABLED_PLUGINS_ONLY -> streams.filter { it.addonName !in installedAddonNames }
         }
-        val candidateStreams = sourceScopedStreams.filter { stream ->
+        val rawCandidateStreams = sourceScopedStreams.filter { stream ->
             val isAddonStream = stream.addonName in installedAddonNames
             if (stream.serverTarget != null) {
                 true
@@ -99,7 +105,8 @@ object StreamAutoPlaySelector {
                 selectedPlugins.isEmpty() || stream.addonName in selectedPlugins
             }
         }
-        if (candidateStreams.isEmpty()) return StreamAutoPlayEvaluation()
+        if (rawCandidateStreams.isEmpty()) return StreamAutoPlayEvaluation()
+        val (candidateStreams, _) = filterStreamsByDeviceQuality(rawCandidateStreams, allowFourK)
         if (mode == StreamAutoPlayMode.MANUAL && !bingeGroupOnly) {
             return StreamAutoPlayEvaluation()
         }
@@ -182,12 +189,22 @@ object StreamAutoPlaySelector {
         }
         if (matchingStreams.isEmpty() && preferredStream == null) return StreamAutoPlayEvaluation()
 
-        val readyStreams = buildList {
+        val filteredReady = buildList {
             preferredStream?.let(::add)
             matchingStreams
                 .filter { it.isAutoPlayable(debridEnabled, activeResolverProviderId) }
                 .filterNot { it == preferredStream }
                 .forEach(::add)
+        }
+        val readyStreams = if (rankingContext != null && filteredReady.size > 1) {
+            val effectiveContext = rankingContext.copy(allowFourK = rankingContext.allowFourK && allowFourK)
+            if (preferredStream != null) {
+                listOf(preferredStream) + StreamCompatibilityRanker.rank(filteredReady.drop(1), effectiveContext)
+            } else {
+                StreamCompatibilityRanker.rank(filteredReady, effectiveContext)
+            }
+        } else {
+            filteredReady
         }
         val selected = readyStreams.firstOrNull()
         if (selected != null) {

@@ -50,6 +50,10 @@ data class StreamItem(
      */
     val usenetSeason: Int? = null,
     val usenetEpisode: Int? = null,
+    /** Tier 0/1 extracted technical metadata (codecs, HDR, languages, bitrate). */
+    val techMeta: StreamTechMetadata? = null,
+    /** Tier 2 compatibility and network-fit score breakdown. */
+    val compatScore: StreamCompatibilityScore? = null,
 ) {
     val streamLabel: String
         get() = name?.takeIf { it.isNotBlank() } ?: "Stream"

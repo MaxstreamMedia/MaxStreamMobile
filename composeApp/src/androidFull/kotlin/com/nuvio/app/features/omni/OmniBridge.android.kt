@@ -1,5 +1,6 @@
 package com.nuvio.app.features.omni
 
+import android.util.Log
 import com.lagradost.cloudstream3.AnimeLoadResponse
 import com.lagradost.cloudstream3.AnimeSearchResponse
 import com.lagradost.cloudstream3.MainPageRequest
@@ -9,6 +10,7 @@ import com.lagradost.cloudstream3.SearchResponse
 import com.lagradost.cloudstream3.TvSeriesLoadResponse
 import com.lagradost.cloudstream3.TvSeriesSearchResponse
 import com.lagradost.cloudstream3.utils.ExtractorLink
+import com.lagradost.cloudstream3.utils.Qualities
 import com.nuvio.app.features.plugins.CLOUDSTREAM_CODE_PREFIX
 import com.nuvio.app.features.plugins.PluginRepository
 import com.nuvio.app.features.plugins.cloudstream.ExternalExtensionLoader
@@ -20,8 +22,18 @@ import java.util.Collections
 actual object OmniBridge {
     actual val isSupported: Boolean = true
 
+    private fun allEnabledCloudStreamIds(primaryId: String): List<String> {
+        val enabledIds = PluginRepository.uiState.value.scrapers
+            .filter { it.enabled && it.code.startsWith(CLOUDSTREAM_CODE_PREFIX) }
+            .map { it.id }
+        return buildList {
+            add(primaryId)
+            enabledIds.forEach { if (it != primaryId) add(it) }
+        }
+    }
+
     private fun resolveApi(scraperId: String): com.lagradost.cloudstream3.MainAPI? {
-        ExternalExtensionLoader.ensureExtractorsLoaded(listOf(scraperId))
+        ExternalExtensionLoader.ensureExtractorsLoaded(allEnabledCloudStreamIds(scraperId))
         val existing = ExternalExtensionLoader.getApi(scraperId)
         if (existing != null) return existing
         val scraper = PluginRepository.uiState.value.scrapers.firstOrNull { it.id == scraperId }
@@ -151,24 +163,47 @@ actual object OmniBridge {
         runCatching {
             val api = resolveApi(scraperId) ?: error("Extension not loaded")
             val links = Collections.synchronizedList(mutableListOf<ExtractorLink>())
-            withTimeoutOrNull(20_000L) {
-                api.loadLinks(
-                    data = dataUrl,
-                    isCasting = false,
-                    subtitleCallback = {},
-                    callback = { links.add(it) },
-                )
+            val completed = withTimeoutOrNull(30_000L) {
+                try {
+                    api.loadLinks(
+                        data = dataUrl,
+                        isCasting = false,
+                        subtitleCallback = {},
+                        callback = { links.add(it) },
+                    )
+                } catch (e: Throwable) {
+                    Log.w("OmniBridge", "loadLinks error for $scraperId (${api.name}): ${e.javaClass.simpleName}: ${e.message} (partial=${links.size})")
+                    false
+                }
             }
-            links.filter { it.url.isNotBlank() }.map { link ->
+            if (completed == null) {
+                Log.w("OmniBridge", "loadLinks timed out for $scraperId (${api.name}) after 30s (partial=${links.size})")
+            }
+            val validLinks = links
+                .filter { link ->
+                    val url = link.url.trim()
+                    url.isNotBlank() &&
+                        url != "error" &&
+                        url != "null" &&
+                        (url.startsWith("http://") || url.startsWith("https://"))
+                }
+                .distinctBy { it.url.trim() }
+            if (validLinks.isEmpty()) {
+                Log.w("OmniBridge", "loadLinks returned 0 valid links for $scraperId (${api.name}) raw=${links.size}")
+            }
+            validLinks.map { link ->
                 val headers = buildMap {
                     if (link.referer.isNotBlank()) put("Referer", link.referer)
                     putAll(link.headers)
                 }
+                val qualityLabel = Qualities.getStringByInt(link.quality)
+                    .takeIf { it.isNotBlank() && !it.equals("Unknown", ignoreCase = true) }
+                    .orEmpty()
                 OmniStreamLink(
                     name = link.name.ifBlank { api.name },
                     source = link.source.ifBlank { api.name },
-                    url = link.url,
-                    quality = "${link.quality}p".takeIf { link.quality > 0 }.orEmpty(),
+                    url = link.url.trim(),
+                    quality = qualityLabel,
                     headers = headers,
                 )
             }
