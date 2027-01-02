@@ -99,6 +99,7 @@ internal fun curateStreamGroups(
     expanded: Boolean,
     maxPerProvider: Int = DEFAULT_MAX_LINKS_PER_PROVIDER,
     maxTotal: Int = DEFAULT_MAX_TOTAL_CURATED_LINKS,
+    rankingContext: StreamRankingContext? = null,
 ): CuratedStreamGroupsResult {
     val allInputStreams = groups.flatMap { it.streams }
     val nonFourKExistsAcrossGroups = allowFourK || allInputStreams.any { !isFourKStream(it) }
@@ -141,21 +142,30 @@ internal fun curateStreamGroups(
         if ((selectedLanguage != null || hasFastPreferredMatch) && filtered.isEmpty() && !group.isLoading) {
             return@mapNotNull null
         }
-        val ranked = filtered.sortedBy { stream ->
-            val langs = detectStreamLanguages(stream)
-            val prefIdx = preferredOptions.indexOfFirst { it in langs }
-            val langRank = when {
-                prefIdx >= 0 -> prefIdx
-                StreamLanguageOption.DUAL_AUDIO in langs -> preferredOptions.size
-                else -> preferredOptions.size + 1
+        val ranked = if (rankingContext != null) {
+            val effectiveContext = rankingContext.copy(
+                preferredAudioCode = rankingContext.preferredAudioCode ?: preferredAudioCode,
+                secondaryAudioCode = rankingContext.secondaryAudioCode ?: secondaryAudioCode,
+                allowFourK = rankingContext.allowFourK && allowFourK,
+            )
+            StreamCompatibilityRanker.rank(filtered, effectiveContext)
+        } else {
+            filtered.sortedBy { stream ->
+                val langs = detectStreamLanguages(stream)
+                val prefIdx = preferredOptions.indexOfFirst { it in langs }
+                val langRank = when {
+                    prefIdx >= 0 -> prefIdx
+                    StreamLanguageOption.DUAL_AUDIO in langs -> preferredOptions.size
+                    else -> preferredOptions.size + 1
+                }
+                val speedRank = when {
+                    isFastLink(stream) -> 0
+                    isVerifiedLink(stream) -> 1
+                    else -> 2
+                }
+                val tierRank = detectStreamQualityTier(stream).sortOrder
+                speedRank * 1000 + langRank * 100 + tierRank
             }
-            val speedRank = when {
-                isFastLink(stream) -> 0
-                isVerifiedLink(stream) -> 1
-                else -> 2
-            }
-            val tierRank = detectStreamQualityTier(stream).sortOrder
-            speedRank * 1000 + langRank * 100 + tierRank
         }
         val deduped = ranked.filter { seenDedupKeys.add(streamDedupKey(it)) }
         if (deduped.isEmpty() && !group.isLoading) return@mapNotNull null

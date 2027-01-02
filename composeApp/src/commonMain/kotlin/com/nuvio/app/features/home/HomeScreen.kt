@@ -63,6 +63,8 @@ import com.nuvio.app.features.home.components.HomeSkeletonHero
 import com.nuvio.app.features.home.components.HomeSkeletonRow
 import com.nuvio.app.features.home.components.HomeContinueWatchingSectionBottomPadding
 import com.nuvio.app.features.home.components.ContinueWatchingLayout
+import com.nuvio.app.features.streams.HomeCardStreamPreviewStore
+import com.nuvio.app.features.streams.StreamLinkCacheRepository
 import com.nuvio.app.features.tracking.TrackingSettingsRepository
 import com.nuvio.app.features.tracking.WatchProgressSource
 import com.nuvio.app.features.watched.WatchedItem
@@ -941,6 +943,40 @@ fun HomeScreen(
     val keyedEnabledHomeItems = remember(enabledHomeItems) {
         enabledHomeItems.withDuplicateSafeLazyKeys(HomeCatalogSettingsItem::key)
     }
+    val sectionByLazyKey = remember(keyedEnabledHomeItems, sectionsMap) {
+        keyedEnabledHomeItems.mapNotNull { item ->
+            sectionsMap[item.value.key]?.let { item.lazyKey to it }
+        }.toMap()
+    }
+    val streamPreviews by HomeCardStreamPreviewStore.previews.collectAsStateWithLifecycle()
+
+    LaunchedEffect(homeUiState.heroItems) {
+        homeUiState.heroItems.take(3).forEach { hero ->
+            val key = StreamLinkCacheRepository.contentKey(type = hero.type, videoId = hero.id)
+            if (key !in HomeCardStreamPreviewStore.previews.value) {
+                HomeCardStreamPreviewStore.loadCachedPreview(key, runtimeText = hero.runtime)
+            }
+            HomeCardStreamPreviewStore.probeCachedHeroOrFocusedCard(key, runtimeText = hero.runtime)
+        }
+    }
+
+    LaunchedEffect(homeListState, sectionByLazyKey) {
+        snapshotFlow { homeListState.isScrollInProgress }
+            .collect { scrolling ->
+                if (!scrolling) {
+                    val existing = HomeCardStreamPreviewStore.previews.value
+                    homeListState.layoutInfo.visibleItemsInfo.forEach { info ->
+                        val section = sectionByLazyKey[info.key] ?: return@forEach
+                        section.items.take(HOME_CATALOG_PREVIEW_LIMIT).forEach { item ->
+                            val key = StreamLinkCacheRepository.contentKey(type = item.type, videoId = item.id)
+                            if (key !in existing) {
+                                HomeCardStreamPreviewStore.loadCachedPreview(key, runtimeText = item.runtime)
+                            }
+                        }
+                    }
+                }
+            }
+    }
     val resolvedBadgeInputs = remember(activeProfileId, effectiveWatchProgressSource) {
         mutableStateOf<Triple<WatchedUiState, List<WatchProgressEntry>, String>?>(null)
     }
@@ -1238,6 +1274,7 @@ fun HomeScreen(
                                         },
                                         watchedKeys = watchedUiState.watchedKeys,
                                         fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
+                                        streamPreviews = streamPreviews,
                                         onPosterClick = onPosterClick,
                                         onPosterLongClick = onPosterLongClick,
                                     )

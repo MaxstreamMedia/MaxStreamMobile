@@ -8,6 +8,7 @@ import com.nuvio.app.core.ui.NuvioPosterShape
 import com.nuvio.app.core.ui.rememberPosterCardStyleUiState
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.PosterShape
+import com.nuvio.app.features.streams.CardStreamPreview
 
 @Composable
 fun HomePosterCard(
@@ -15,6 +16,7 @@ fun HomePosterCard(
     modifier: Modifier = Modifier,
     useLandscapeBackdropMode: Boolean = false,
     isWatched: Boolean = false,
+    streamPreview: CardStreamPreview? = null,
     onClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
     showLandscapeOverlay: Boolean = true,
@@ -32,13 +34,22 @@ fun HomePosterCard(
         item.rawPosterUrl
     }
 
+    val baseDetail = item.releaseInfo?.let { formatReleaseDateForDisplay(it) }
+    val previewLine = streamPreview?.badgeLine?.takeIf { it.isNotBlank() }
+    val detailText = when {
+        isLandscapeMode || posterCardStyle.hideLabelsEnabled -> null
+        previewLine != null && !baseDetail.isNullOrBlank() -> "$baseDetail • $previewLine"
+        previewLine != null -> previewLine
+        else -> baseDetail
+    }
+
     NuvioPosterCard(
         title = item.name,
         imageUrl = imageUrl,
         modifier = modifier,
         fallbackImageUrl = fallbackImageUrl,
         shape = if (isLandscapeMode) NuvioPosterShape.Landscape else item.posterShape.toNuvioPosterShape(),
-        detailLine = if (isLandscapeMode || posterCardStyle.hideLabelsEnabled) null else item.releaseInfo?.let { formatReleaseDateForDisplay(it) },
+        detailLine = detailText,
         showTitleBelow = !posterCardStyle.hideLabelsEnabled,
         bottomLeftLogoUrl = if (isLandscapeMode && showLandscapeOverlay && effectiveLandscapePoster.isNullOrBlank()) item.logo else null,
         bottomLeftText = if (isLandscapeMode && showLandscapeOverlay && effectiveLandscapePoster.isNullOrBlank() && item.logo.isNullOrBlank() && !posterCardStyle.hideLabelsEnabled) item.name else null,

@@ -144,6 +144,7 @@ open class MainActivity : AppCompatActivity() {
         CalendarStorage.initialize(applicationContext)
         WatchProgressStorage.initialize(applicationContext)
         StreamLinkCacheStorage.initialize(applicationContext)
+        com.nuvio.app.features.streams.StreamPlatformCapabilities.initialize(applicationContext)
         StreamBadgeSettingsStorage.initialize(applicationContext)
         BingeGroupCacheStorage.initialize(applicationContext)
         PluginStorage.initialize(this)

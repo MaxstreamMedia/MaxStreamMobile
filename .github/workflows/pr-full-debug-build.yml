@@ -76,6 +76,11 @@ jobs:
           echo "MAXSTREAM_VERSION_CODE=${VERSION_CODE}" >> "$GITHUB_ENV"
           echo "MAXSTREAM_VERSION_NAME=${VERSION_NAME}" >> "$GITHUB_ENV"
 
+      - name: Run stream metadata and ranking unit tests
+        env:
+          GRADLE_OPTS: "-Xmx6144m -Dorg.gradle.jvmargs=-Xmx6144m"
+        run: ./gradlew :composeApp:testAndroidHostTest --tests 'com.nuvio.app.features.streams.StreamMetadataParserTest' --tests 'com.nuvio.app.features.streams.StreamCompatibilityRankerTest' --tests 'com.nuvio.app.features.streams.StreamMetadataProbeWorkerTest' -Pnuvio.android.distribution=full -Pnuvio.ios.distribution=appstore --no-daemon --stacktrace
+
       - name: Build fullDebug APK
         env:
           GRADLE_OPTS: "-Xmx6144m -Dorg.gradle.jvmargs=-Xmx6144m"

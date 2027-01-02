@@ -53,6 +53,7 @@ object StreamAutoPlaySelector {
         debridEnabled: Boolean = true,
         activeResolverProviderId: String? = null,
         allowFourK: Boolean = true,
+        rankingContext: StreamRankingContext? = null,
     ): StreamItem? =
         evaluateAutoPlayStream(
             streams = streams,
@@ -68,6 +69,7 @@ object StreamAutoPlaySelector {
             debridEnabled = debridEnabled,
             activeResolverProviderId = activeResolverProviderId,
             allowFourK = allowFourK,
+            rankingContext = rankingContext,
         ).stream
 
     fun evaluateAutoPlayStream(
@@ -84,6 +86,7 @@ object StreamAutoPlaySelector {
         debridEnabled: Boolean = true,
         activeResolverProviderId: String? = null,
         allowFourK: Boolean = true,
+        rankingContext: StreamRankingContext? = null,
     ): StreamAutoPlayEvaluation {
         if (streams.isEmpty()) return StreamAutoPlayEvaluation()
 
@@ -186,12 +189,22 @@ object StreamAutoPlaySelector {
         }
         if (matchingStreams.isEmpty() && preferredStream == null) return StreamAutoPlayEvaluation()
 
-        val readyStreams = buildList {
+        val filteredReady = buildList {
             preferredStream?.let(::add)
             matchingStreams
                 .filter { it.isAutoPlayable(debridEnabled, activeResolverProviderId) }
                 .filterNot { it == preferredStream }
                 .forEach(::add)
+        }
+        val readyStreams = if (rankingContext != null && filteredReady.size > 1) {
+            val effectiveContext = rankingContext.copy(allowFourK = rankingContext.allowFourK && allowFourK)
+            if (preferredStream != null) {
+                listOf(preferredStream) + StreamCompatibilityRanker.rank(filteredReady.drop(1), effectiveContext)
+            } else {
+                StreamCompatibilityRanker.rank(filteredReady, effectiveContext)
+            }
+        } else {
+            filteredReady
         }
         val selected = readyStreams.firstOrNull()
         if (selected != null) {
